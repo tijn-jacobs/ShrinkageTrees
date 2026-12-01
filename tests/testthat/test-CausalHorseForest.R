@@ -395,3 +395,72 @@ test_that("CausalHorseForest n_chains > 1 pools chains correctly", {
   expect_length(fit$chains$acceptance_ratios_treat,   2)
 })
 
+
+
+# ── Single, low-cardinality treatment-effect covariate ───────────────────────
+# Regression test: with one column in X_train_treat that has few unique values,
+# a leaf can run out of cutpoints. RJ_Grow used to index an empty vector there
+# and crash R (reported for ShrinkageTrees 2.1.1).
+
+test_that("CausalHorseForest runs with one discrete column in X_train_treat", {
+  set.seed(1)
+  n <- 200
+  X_control <- matrix(rnorm(n * 2), ncol = 2)
+  X_treat <- matrix(rep(1:4, length.out = n), ncol = 1)
+  treatment <- rbinom(n, 1, 0.5)
+  y <- X_control[, 1] + treatment * (0.5 + 0.5 * X_treat[, 1]) + rnorm(n)
+
+  fit <- CausalHorseForest(
+    y = y,
+    X_train_control = X_control, X_train_treat = X_treat,
+    treatment_indicator_train = treatment,
+    outcome_type = "continuous",
+    number_of_trees = 20,
+    N_post = 100, N_burn = 100,
+    store_posterior_sample = TRUE,
+    verbose = FALSE
+  )
+
+  expect_s3_class(fit, "CausalShrinkageForest")
+  expect_true(all(is.finite(fit$train_predictions_treat)))
+})
+
+test_that("CausalHorseForest accepts a single test modifier passed as a vector", {
+  set.seed(1)
+  n <- 60
+  X_control <- matrix(rnorm(n * 2), ncol = 2)
+  g <- rnorm(n)
+  treatment <- rbinom(n, 1, 0.5)
+  y <- X_control[, 1] + treatment * (0.5 + 0.5 * g) + rnorm(n)
+
+  fit <- CausalHorseForest(
+    y = y,
+    X_train_control = X_control, X_train_treat = g,
+    treatment_indicator_train = treatment,
+    X_test_control = X_control[1:10, ], X_test_treat = g[1:10],
+    treatment_indicator_test = treatment[1:10],
+    outcome_type = "continuous",
+    number_of_trees = 5,
+    N_post = 10, N_burn = 5,
+    verbose = FALSE
+  )
+
+  expect_length(fit$train_predictions_treat, n)
+  expect_length(fit$test_predictions_treat, 10)
+
+  # Test matrices with different numbers of rows are rejected
+  expect_error(
+    CausalHorseForest(
+      y = y,
+      X_train_control = X_control, X_train_treat = g,
+      treatment_indicator_train = treatment,
+      X_test_control = X_control[1:10, ], X_test_treat = g[1:5],
+      treatment_indicator_test = treatment[1:10],
+      outcome_type = "continuous",
+      number_of_trees = 5,
+      N_post = 10, N_burn = 5,
+      verbose = FALSE
+    ),
+    "same number of rows"
+  )
+})

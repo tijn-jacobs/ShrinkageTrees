@@ -381,6 +381,11 @@ ShrinkageTrees <- function(y = NULL,
          data requires non-negative times.")
   }
 
+  # Coerce to matrix so nrow/ncol are always defined (e.g. a single covariate
+  # passed as a plain vector)
+  if (!is.matrix(X_train)) X_train <- as.matrix(X_train)
+  if (!is.null(X_test) && !is.matrix(X_test)) X_test <- as.matrix(X_test)
+
   # Retrieve dimensions of training data
   n_train <- nrow(X_train)
   p_features <- ncol(X_train)

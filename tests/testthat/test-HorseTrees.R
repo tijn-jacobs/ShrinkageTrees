@@ -417,3 +417,46 @@ test_that("HorseTrees interval-censored validation errors", {
   )
 })
 
+
+
+# ── Single covariate ─────────────────────────────────────────────────────────
+# Regression tests: with one covariate that has few unique values, a leaf can
+# run out of cutpoints. RJ_Grow used to index an empty vector there and crash R.
+
+test_that("HorseTrees runs with one discrete covariate", {
+  set.seed(1)
+  n <- 200
+  X <- matrix(rep(1:4, length.out = n), ncol = 1)
+  y <- 0.5 * X[, 1] + rnorm(n)
+
+  fit <- HorseTrees(y = y, X_train = X,
+                    outcome_type = "continuous",
+                    number_of_trees = 20,
+                    N_post = 100, N_burn = 100,
+                    store_posterior_sample = TRUE,
+                    verbose = FALSE)
+
+  expect_s3_class(fit, "ShrinkageTrees")
+  expect_true(all(is.finite(fit$train_predictions)))
+
+  # Equal covariate values must give equal predictions in every draw
+  first <- match(X[, 1], X[, 1])
+  expect_equal(fit$train_predictions_sample,
+               fit$train_predictions_sample[, first])
+})
+
+test_that("HorseTrees accepts a single covariate passed as a vector", {
+  set.seed(1)
+  n <- 60
+  x <- rnorm(n)
+  y <- x + rnorm(n)
+
+  fit <- HorseTrees(y = y, X_train = x, X_test = x[1:10],
+                    outcome_type = "continuous",
+                    number_of_trees = 5,
+                    N_post = 10, N_burn = 5,
+                    verbose = FALSE)
+
+  expect_length(fit$train_predictions, n)
+  expect_length(fit$test_predictions, 10)
+})

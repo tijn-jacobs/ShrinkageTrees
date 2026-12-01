@@ -92,6 +92,17 @@
   list(coef = coef, fitted = B %*% coef)
 }
 
+#' Design matrix handed to glmnet
+#'
+#' glmnet refuses a design with fewer than two columns. With a single covariate
+#' the design is padded with a constant column. glmnet gives a zero-variance
+#' column a coefficient of exactly zero and fits its own intercept, so the
+#' padding does not change the fit for the real covariate.
+#' @noRd
+.pp_glmnet_design <- function(X) {
+  if (ncol(X) == 1L) cbind(X, .pp_pad = 1) else X
+}
+
 #' Choose lambda by cross-validation on the posterior mean
 #'
 #' `cv.glmnet` is run on \eqn{\bar f}: holding out observations asks how well a
@@ -110,8 +121,8 @@
     return(list(lambda = lambda, rule = "user", cv = NULL))
 
   rule <- if (is.null(lambda)) "1se" else match.arg(lambda, c("1se", "min"))
-  cv   <- glmnet::cv.glmnet(X, fbar, alpha = alpha, weights = w,
-                            standardize = TRUE)
+  cv   <- glmnet::cv.glmnet(.pp_glmnet_design(X), fbar, alpha = alpha,
+                            weights = w, standardize = TRUE)
   list(lambda = if (rule == "min") cv$lambda.min else cv$lambda.1se,
        rule = rule, cv = cv)
 }
@@ -140,9 +151,9 @@
   lseq <- lambda * c(8, 4, 2, 1)
   k    <- length(lseq)
 
-  g <- glmnet::glmnet(X, fbar, alpha = alpha, lambda = lseq,
+  g <- glmnet::glmnet(.pp_glmnet_design(X), fbar, alpha = alpha, lambda = lseq,
                       weights = w, standardize = TRUE)
-  b <- c(g$a0[k], as.matrix(g$beta)[, k])
+  b <- c(g$a0[k], as.matrix(g$beta)[seq_len(ncol(X)), k])
   names(b) <- c("(Intercept)", colnames(X))
 
   if (!all(is.finite(b)))

@@ -273,7 +273,10 @@ void BirthProposal(StanTree& tree, CutpointMatrix& cutpoints,
     double prob_sum_bad  = 0.0;
 
     for (size_t j = 0; j < split_probabilities.size(); j++) {
-      if (good_vars[j - num_bad_vars] != j) {
+      // Bounds check first: once all good variables are matched, every
+      // remaining variable is bad (avoids reading past the end of good_vars).
+      if (j - num_bad_vars >= good_vars.size() ||
+          good_vars[j - num_bad_vars] != j) {
         bad_vars.push_back(j);
         prob_bad_vars.push_back(split_probabilities[j]);
         prob_sum_bad += split_probabilities[j];

@@ -403,3 +403,22 @@ test_that("summary reports test predictions only when X_test was given", {
                            verbose = FALSE)
   expect_false(fit_chains$data_info$test_provided)
 })
+
+
+# ── Variable importance from split counts ────────────────────────────────────
+
+test_that("variable importance is defined when a draw has no splits", {
+  counts <- rbind(c(2, 2), c(0, 0), c(1, 3))
+  colnames(counts) <- c("a", "b")
+
+  vi <- .vi_from_counts(counts)
+
+  # The draw without splits contributes a share of 0 to every variable
+  expect_false(anyNA(vi))
+  expect_equal(vi[["a"]], (0.5 + 0 + 0.25) / 3)
+  expect_equal(vi[["b"]], (0.5 + 0 + 0.75) / 3)
+
+  # A forest that never splits gives importance 0, not NaN
+  none <- matrix(0, nrow = 4, ncol = 1, dimnames = list(NULL, "g"))
+  expect_equal(.vi_from_counts(none), c(g = 0))
+})

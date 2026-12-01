@@ -550,6 +550,14 @@ bool RJ_Grow(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior
   std::vector<size_t> cut_variables;
   GetSplittableVariables(*g_node, cutpoints, cut_variables);
 
+  // The leaf is drawn from all leaves (matching the move ratio), so it may have
+  // no cutpoints left on any variable. The change move has no minimum node
+  // size, so it can push a cut to the edge of its range and leave such a leaf.
+  // This is easy to reach with a single covariate (e.g. one column in
+  // X_train_treat) or with only low-cardinality covariates.
+  // The proposal is then a null move: reject it.
+  if (cut_variables.empty()) return false;
+
   // Use inclusion probabilities to select a variable for splitting
   random.SetInclusionWeights(variable_inclusion_prob);
   size_t variable_index = floor(random.uniform() * cut_variables.size());

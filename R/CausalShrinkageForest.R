@@ -569,7 +569,12 @@ CausalShrinkageForest <- function(y = NULL,
   # If test provided, check
   test_provided_flag <- !is.null(X_test_control) && !is.null(X_test_treat)
   if (!is.null(X_test_control) && !is.null(X_test_treat)) {
+    if (!is.matrix(X_test_control)) X_test_control <- as.matrix(X_test_control)
+    if (!is.matrix(X_test_treat))   X_test_treat   <- as.matrix(X_test_treat)
     n_test <- nrow(X_test_control)
+    if (nrow(X_test_treat) != n_test) {
+      stop("X_test_control and X_test_treat must have the same number of rows.")
+    }
     if (ncol(X_test_control) != p_control || ncol(X_test_treat) != p_treat) {
       stop("Number of columns in X_test_control or X_test_treat does not match 
            training data.")

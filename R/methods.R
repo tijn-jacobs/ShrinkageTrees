@@ -378,7 +378,12 @@ print.ShrinkageTrees <- function(x, ...) {
 }
 
 .vi_from_counts <- function(counts) {
-  vi <- colMeans(counts / rowSums(counts))
+  totals <- rowSums(counts)
+  shares <- counts / totals
+  # A draw in which the forest has no split at all uses no variable: its share
+  # is 0 for every variable (0 / 0 would give NaN and drop the variable).
+  shares[totals == 0, ] <- 0
+  vi <- colMeans(shares)
   names(vi) <- if (!is.null(colnames(counts))) colnames(counts)
                else paste0("X", seq_along(vi))
   sort(vi, decreasing = TRUE)

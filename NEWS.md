@@ -1,3 +1,14 @@
+# ShrinkageTrees 2.1.2
+
+- Fixed a crash of the R session for the horseshoe and half-Cauchy priors when
+  a node had no split points left. This happened with a single covariate, for
+  example a one-column `X_train_treat` in `CausalHorseForest()`, or with only
+  low-cardinality covariates.
+- A single covariate can now be passed as a plain vector.
+- `posterior_projection()` with a penalty now works with one covariate.
+- `summary()` no longer drops the variable importance when a posterior draw
+  has no splits.
+
 # ShrinkageTrees 2.1.1
 
 - `CausalShrinkageForest()` ignored the treatment weights `b_i^2` for

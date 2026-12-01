@@ -262,3 +262,22 @@ test_that("plot refuses an rho2 density when there is no posterior", {
   expect_s3_class(plot(pp, type = "coefficients"), "ggplot")
   expect_s3_class(plot(pp, type = "path"), "ggplot")
 })
+
+test_that("penalised projection works with a single covariate", {
+  skip_if_not_installed("glmnet")
+  set.seed(7)
+  n <- 50
+  X <- matrix(rnorm(n), n, 1, dimnames = list(NULL, "v1"))
+  draws <- t(replicate(5, as.vector(2 * X[, 1]) + rnorm(n, sd = 0.05)))
+
+  for (pen in c("lasso", "ridge")) {
+    pp <- posterior_projection(draws, X = X, family = "linear",
+                               penalty = pen, lambda = "min")
+
+    # Only the intercept and the real covariate are reported
+    expect_equal(colnames(pp$coefficients), c("(Intercept)", "v1"))
+    expect_equal(pp$covariates, "v1")
+    expect_equal(unname(pp$coefficients[1, "v1"]), 2, tolerance = 0.2)
+    expect_gt(pp$rho2, 0.9)
+  }
+})
