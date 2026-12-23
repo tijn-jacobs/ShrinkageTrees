@@ -21,18 +21,18 @@ The scripts are available from the [GitHub repository](https://github.com/tijn-j
 | `test-coda-diagnostics.R` | `as.mcmc.list()` S3 method, Gelman-Rubin, ESS, Geweke diagnostics |
 | `test-ovarian.R` | Full worked example on the TCGA ovarian dataset: survival prediction + causal inference |
 | `test-bayesian-bootstrap-ate.R` | Bayesian-bootstrap PATE against the plug-in MATE |
-| `semi-synthesise-ovarian.R` | Rebuilds the shipped `ovarian` and `ovarian_truth` datasets, with diagnostics |
+| `semi-synthesise-ovarian.R` | Rebuilds the shipped `ovarian` and `ovarian_truth` datasets |
 
 `semi-synthesise-ovarian.R` is not a test. It is the generating script for the
 two shipped datasets. It reads the covariates from `data/ovarian.rda` and keeps
 them, including the year of diagnosis, which an earlier version simulated. It
-simulates the treatment and the outcomes from a known process, plots the
-diagnostics, and writes `data/*.rda` only when called with `--save`.
+simulates the treatment and the outcomes from a known process, checks the
+result, and writes `data/*.rda` only when called with `--save`.
 It fits no models; the analysis of this data is
 `simulations/r-journal-paper/ovarian_analysis.R`.
 
 ```r
-Rscript examples/semi-synthesise-ovarian.R           # diagnostics only
+Rscript examples/semi-synthesise-ovarian.R           # check only
 Rscript examples/semi-synthesise-ovarian.R --save    # overwrite data/*.rda
 ```
 
