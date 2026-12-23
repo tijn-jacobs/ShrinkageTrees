@@ -4,13 +4,17 @@
 \alias{print.summary.CausalShrinkageForest}
 \title{Print a CausalShrinkageForest model summary}
 \usage{
-\method{print}{summary.CausalShrinkageForest}(x, n_vi = 10, ...)
+\method{print}{summary.CausalShrinkageForest}(x, n_vi = 10, variable_importance = FALSE, ...)
 }
 \arguments{
 \item{x}{A \code{summary.CausalShrinkageForest} object.}
 
-\item{n_vi}{Maximum number of variables to display per variable importance
-table. Default \code{10}.}
+\item{n_vi}{Maximum number of variables to show per forest when
+\code{variable_importance = TRUE}. Default \code{10}.}
+
+\item{variable_importance}{Whether to print the variable importance.
+Default \code{FALSE}. The values are always in
+\code{x$variable_importance_control} and \code{x$variable_importance_treat}.}
 
 \item{...}{Currently unused.}
 }
@@ -20,8 +24,8 @@ Invisibly returns \code{x}.
 \description{
 Displays a detailed summary of a \code{CausalShrinkageForest} model,
 including model specification, treatment effect estimates, prognostic
-function, posterior sigma, variable importance for each forest, and MCMC
-diagnostics.
+function, posterior sigma, optionally the variable importance for each
+forest, and MCMC diagnostics.
 }
 \seealso{
 \code{\link{summary.CausalShrinkageForest}}

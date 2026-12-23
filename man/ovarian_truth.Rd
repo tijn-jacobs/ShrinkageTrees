@@ -42,10 +42,30 @@ interval-censored survival.
 \details{
 The data-generating process is
 \deqn{\log T = \mu(x) + A\,\tau(x) + \sigma W,}
-with \eqn{W} standard normal. The residual scale \eqn{\sigma} is stored as
-the attribute \code{"sigma"}, and the indices of the covariates that enter
-\eqn{\mu} and \eqn{\tau} as \code{"active_prog"} and \code{"active_tau"}.
-Attributes are dropped by row subsetting, so read them before subsetting.
+with \eqn{W} standard normal, \eqn{T} in months and \eqn{\sigma = 0.5}.
+Below, \code{age} and \code{year} (year of diagnosis) are standardised, and
+\code{step(x)} is 0.5 above the median of \code{x} and -0.5 otherwise.
+\itemize{
+\item Propensity: \code{plogis(-0.2 + 1.0 * year - 0.6 * age)}.
+\item Prognostic function: \code{mu = 3.8 + 0.22 * year - 0.15 * age +
+    0.50 * step(g1) - 0.35 * step(g2)}.
+\item Treatment effect: \code{tau = -0.8 * step(g3)}, shifted so that its
+mean is -0.30. It has two values: -0.701 for the 178 patients with
+\code{g3} above its median, and 0.099 for the other 179.
+\item Censoring: exponential, independent of everything else, 38\\%
+expected.
+}
+The genes are \code{g1 = ENSG00000270372.1}, \code{g2 = ENSG00000211896.7}
+and \code{g3 = ENSG00000130600.19}. Age and year of diagnosis are both
+confounders; neither modifies the effect. \eqn{f} explains 44\\% of the
+variance of \eqn{\log T}.
+
+The residual scale \eqn{\sigma} is stored as the attribute \code{"sigma"},
+and the names of the covariates that enter \eqn{\mu} and \eqn{\tau} as
+\code{"active_prog"} and \code{"active_tau"}. Before version 2.2.0 these two
+held column indices. Attributes are dropped by row subsetting, so read them
+before subsetting. The generating script is
+\code{examples/semi-synthesise-ovarian.R} in the source repository.
 
 \code{f} is the target for a model that uses treatment as a covariate. A
 model fitted without it estimates \eqn{\mu(x) + e(x)\,\tau(x)} instead, by

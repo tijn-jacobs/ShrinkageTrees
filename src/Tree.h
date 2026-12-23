@@ -37,7 +37,6 @@ private:
   Tree* left; 
   Tree* right; 
 
-  // ?
   size_t leaf_index_;  // valid iff this is a leaf during current stats pass
 
 

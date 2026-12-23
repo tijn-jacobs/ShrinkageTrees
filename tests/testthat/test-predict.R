@@ -86,7 +86,6 @@ test_that("predict.ShrinkageTrees works for right-censored survival", {
 
   expect_s3_class(pred, "ShrinkageTreesPrediction")
   expect_length(pred$mean, 10)
-  expect_true(all(pred$mean > 0))
   expect_true(all(is.finite(pred$mean)))
   expect_true(all(pred$lower <= pred$upper))
 
@@ -272,7 +271,7 @@ test_that("predict.CausalShrinkageForest errors on dimension mismatch", {
 
 
 # ── Survival fits with a fixed sigma ──────────────────────────────────────────
-# A fixed sigma is stored once, on the log-time scale. predict() and the
+# A fixed sigma is stored once per chain. predict() and the
 # survival curves of the fitted object must repeat it once per posterior draw.
 
 test_that("survival fits with a fixed sigma give one sigma per draw", {
@@ -302,7 +301,7 @@ test_that("survival fits with a fixed sigma give one sigma per draw", {
   t_grid <- c(0.5, 1, 2, 4)
   sc <- ShrinkageTrees:::.survival_curves(fit, obs = 1, t_grid = t_grid,
                                           level = 0.95)
-  mu <- log(fit$train_predictions_sample[, 1])
+  mu <- fit$train_predictions_sample[, 1]
   expected <- colMeans(1 - pnorm((outer(rep(1, 15), log(t_grid)) - mu) / sigma))
   expect_equal(sc$surv_mean, expected)
 })
@@ -326,4 +325,143 @@ test_that("survival plots work for a fit with a fixed sigma", {
   expect_s3_class(expect_no_error(plot(fit, type = "survival")), "gg")
   pred <- predict(fit, newdata = X_test)
   expect_s3_class(expect_no_error(plot(pred, type = "survival")), "gg")
+})
+
+
+# ── Scale of sigma in the sampler ────────────────────────────────────────────
+# The sampler works on the outcome divided by sigma_hat. Up to 2.1.2 the prior
+# of sigma, a sigma supplied by the user, and the fixed sigma in predict() for
+# causal fits were not on that scale. The standard and Dirichlet priors did not
+# standardize the outcome at all.
+
+# predict() reruns the sampler. With the seed of the fit it must reproduce the
+# draws of the fit for the same test rows.
+test_that("predict() for causal fits reproduces the fit under the same seed", {
+  d <- refactor_data(401)
+
+  outcomes <- list(
+    # Scaled so that sigma_hat is far from 1
+    continuous = list(y = 8 * d$y_causal, outcome_type = "continuous"),
+    censored   = list(y = d$time^3, status = d$status,
+                      outcome_type = "right-censored", timescale = "time")
+  )
+  for (outcome in outcomes) {
+    for (sigma in list(NULL, 2)) {
+      args <- c(outcome, list(
+        X_train_control = d$X, X_train_treat = d$X,
+        treatment_indicator_train = d$trt,
+        X_test_control = d$X_test, X_test_treat = d$X_test,
+        sigma = sigma, number_of_trees = 5, N_post = 20, N_burn = 10,
+        store_posterior_sample = TRUE, verbose = FALSE
+      ))
+
+      set.seed(1)
+      fit <- do.call(CausalHorseForest, args)
+      set.seed(1)
+      pred <- predict(fit, newdata_control = d$X_test, newdata_treat = d$X_test)
+
+      expect_equal(pred$cate_samples, fit$test_predictions_sample_treat)
+      expect_equal(pred$prognostic$mean,
+                   colMeans(fit$test_predictions_sample_control))
+    }
+  }
+})
+
+# The fit predicts the outcome for treatment_indicator_test, which is 1 by
+# default. Under the same seed this is the total of predict(), for every coding.
+test_that("total is the expected outcome under treatment for every coding", {
+  d <- refactor_data(403)
+  n_new <- nrow(d$X_test)
+  e     <- seq(0.3, 0.7, length.out = nrow(d$X))
+  e_new <- seq(0.2, 0.8, length.out = n_new)
+
+  for (coding in c("centered", "binary", "adaptive", "invariant")) {
+    set.seed(1)
+    fit <- CausalHorseForest(
+      y = 8 * d$y_causal, X_train_control = d$X, X_train_treat = d$X,
+      treatment_indicator_train = d$trt,
+      X_test_control = d$X_test, X_test_treat = d$X_test,
+      treatment_coding = coding,
+      propensity = if (coding == "adaptive") e,
+      propensity_test = if (coding == "adaptive") e_new,
+      number_of_trees = 5, N_post = 20, N_burn = 10, verbose = FALSE
+    )
+    set.seed(1)
+    pred <- predict(fit, newdata_control = d$X_test, newdata_treat = d$X_test,
+                    propensity = if (coding == "adaptive") e_new)
+    expect_equal(pred$total$mean, fit$test_predictions, label = coding)
+  }
+
+  # Adaptive coding needs the propensity scores of the new observations
+  args <- list(y = d$y_causal, X_train_control = d$X, X_train_treat = d$X,
+               treatment_indicator_train = d$trt,
+               treatment_coding = "adaptive", propensity = e,
+               number_of_trees = 5, N_post = 10, N_burn = 5, verbose = FALSE)
+  fit <- do.call(CausalHorseForest, args)
+  expect_warning(
+    pred <- predict(fit, newdata_control = d$X_test, newdata_treat = d$X_test),
+    "propensity"
+  )
+  expect_null(pred$total)
+  expect_no_error(capture.output(print(pred), print(summary(pred))))
+  expect_error(predict(fit, newdata_control = d$X_test,
+                       newdata_treat = d$X_test, propensity = 0.5),
+               "propensity")
+})
+
+# Multiplying the outcome by a constant only changes its unit, so the
+# predictions scale along, for an estimated and for a supplied sigma. A power
+# of 2 keeps the arithmetic exact.
+test_that("single-forest fits do not depend on the unit of the outcome", {
+  d    <- refactor_data(402)
+  unit <- 64
+
+  fit_in_unit <- function(u, prior, sigma_known) {
+    # The conjugate normal prior takes local_hp in the unit of the outcome
+    local_hp <- if (prior %in% c("standard", "dirichlet")) 0.4 * u else 0.4
+    set.seed(1)
+    ShrinkageTrees(y = u * d$y_cont, X_train = d$X, X_test = d$X_test,
+                   prior_type = prior, local_hp = local_hp,
+                   global_hp = if (prior == "horseshoe") 0.4,
+                   sigma = if (sigma_known) u, number_of_trees = 5,
+                   N_post = 20, N_burn = 10,
+                   store_posterior_sample = TRUE, verbose = FALSE)
+  }
+
+  for (prior in c("horseshoe", "half-cauchy", "standard", "dirichlet")) {
+    for (sigma_known in c(FALSE, TRUE)) {
+      one <- fit_in_unit(1, prior, sigma_known)
+      big <- fit_in_unit(unit, prior, sigma_known)
+      expect_equal(big$train_predictions_sample,
+                   unit * one$train_predictions_sample)
+      # sigma is in the unit of the outcome, sampled or supplied
+      expect_equal(big$sigma, unit * one$sigma)
+
+      # predict() reruns the sampler, so it reproduces the fit
+      set.seed(1)
+      expect_equal(predict(big, newdata = d$X_test)$mean, big$test_predictions)
+    }
+  }
+})
+
+test_that("causal fits do not depend on the unit of the outcome", {
+  d    <- refactor_data(403)
+  unit <- 64
+
+  fit_in_unit <- function(u, sigma_known) {
+    set.seed(1)
+    CausalHorseForest(
+      y = u * d$y_causal, X_train_control = d$X, X_train_treat = d$X,
+      treatment_indicator_train = d$trt, outcome_type = "continuous",
+      sigma = if (sigma_known) u, number_of_trees = 5, N_post = 20, N_burn = 10,
+      store_posterior_sample = TRUE, verbose = FALSE)
+  }
+
+  for (sigma_known in c(FALSE, TRUE)) {
+    one <- fit_in_unit(1, sigma_known)
+    big <- fit_in_unit(unit, sigma_known)
+    expect_equal(big$train_predictions_sample_treat,
+                 unit * one$train_predictions_sample_treat)
+    expect_equal(big$sigma, unit * one$sigma)
+  }
 })

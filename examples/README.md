@@ -24,9 +24,10 @@ The scripts are available from the [GitHub repository](https://github.com/tijn-j
 | `semi-synthesise-ovarian.R` | Rebuilds the shipped `ovarian` and `ovarian_truth` datasets, with diagnostics |
 
 `semi-synthesise-ovarian.R` is not a test. It is the generating script for the
-two shipped datasets: it reads the installed `ovarian` for its real covariates,
-resimulates treatment, the confounder and the outcomes from a known process,
-plots the diagnostics, and writes `data/*.rda` only when called with `--save`.
+two shipped datasets. It reads the covariates from `data/ovarian.rda` and keeps
+them, including the year of diagnosis, which an earlier version simulated. It
+simulates the treatment and the outcomes from a known process, plots the
+diagnostics, and writes `data/*.rda` only when called with `--save`.
 It fits no models; the analysis of this data is
 `simulations/r-journal-paper/ovarian_analysis.R`.
 

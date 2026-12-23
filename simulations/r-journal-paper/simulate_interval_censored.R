@@ -27,15 +27,15 @@
 #   on whether the dimensions are run together or separately: --p 500 alone
 #   reproduces exactly the p = 500 rows of a full run.
 #
-# Requires ShrinkageTrees >= 2.1.0. Earlier versions contain two defects in the
-# horseshoe global update and a different default for k; see NEWS.md.
+# Requires ShrinkageTrees >= 2.2.0. Earlier versions contain errors in the samplers
+# for the horseshoe and Dirichlet priors; see NEWS.md.
 ################################################################################
 
 library(ShrinkageTrees)
 library(doParallel)
 library(foreach)
 
-stopifnot(utils::packageVersion("ShrinkageTrees") >= "2.1.0")
+stopifnot(utils::packageVersion("ShrinkageTrees") >= "2.2.0")
 
 # ── Command line ────────────────────────────────────────────────────────────
 args <- commandArgs(trailingOnly = TRUE)
@@ -80,7 +80,7 @@ if (any(is.na(match(p_values, known_p))))
 n_rep <- 1000L; n_obs <- 200L; n_test <- 1000L
 n_post <- 5000L; n_burn <- 5000L; n_trees <- 200L
 n_chains <- 1L
-k_horse  <- 1.0        # 2.1.0 default; the old 0.1 was calibrated pre-fix
+k_horse  <- 1.0        # the default since 2.1.0
 
 stopifnot(n_rep < seed_block)   # guarantees the seed blocks cannot overlap
 

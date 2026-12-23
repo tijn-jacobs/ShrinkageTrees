@@ -68,24 +68,24 @@ void DrawAllLeafMeans(StanTree& tree, CutpointMatrix& cutpoints,
                       double sigma, Random& random);
 
 // Generate a birth proposal: draw the target leaf, split variable, cut
-// value, and compute the Metropolis ratio component (log_proposal_ratio).
+// value, and compute the Metropolis ratio component (proposal_ratio).
 void BirthProposal(StanTree& tree, CutpointMatrix& cutpoints,
                    PriorInfo& prior_info,
                    std::vector<StanTree*>& splittable_leaves,
                    double& prob_birth, StanTree*& target_leaf,
                    size_t& split_var, size_t& cut_val,
-                   double& log_proposal_ratio,
+                   double& proposal_ratio,
                    std::vector<size_t>& variable_split_counts,
                    std::vector<double>& split_probabilities,
                    bool use_augmentation, Random& random);
 
 // Generate a death proposal: draw the nog node to collapse and compute
-// the Metropolis ratio component (log_proposal_ratio).
+// the Metropolis ratio component (proposal_ratio).
 void DeathProposal(StanTree& tree, CutpointMatrix& cutpoints,
                    PriorInfo& prior_info,
                    std::vector<StanTree*>& splittable_leaves,
                    double& prob_birth, StanTree*& nog_node,
-                   double& log_proposal_ratio, Random& random);
+                   double& proposal_ratio, Random& random);
 
 // Draw a single leaf mean from its Gaussian posterior.
 double DrawLeafMean(double weight_sum, double weighted_residual_sum,

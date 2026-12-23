@@ -102,21 +102,25 @@ Every model-fitting function accepts an `outcome_type` argument:
 
   This convention follows `survival::Surv(type = "interval2")`.
 
-For survival outcomes, the `timescale` argument controls how the package
-treats the times:
+For survival outcomes, the `timescale` argument describes the times you
+supply:
 
 - `timescale = "time"` (default): the supplied values are on the
   **original time scale** (positive numbers).
   The package internally applies a log-transform, i.e. models
   $\log(T) = f(\mathbf{x}) + \varepsilon$.
-  Predictions from `summary()` and `predict()` are back-transformed
-  to the time scale automatically.
 - `timescale = "log"`: the supplied values are **already
   log-transformed**. No further transformation is applied.
-  Predictions stay on the log scale.
 
 In most applications you should use `timescale = "time"` and pass the
 raw survival times directly.
+
+The argument only describes the input. Both options give the same fit, and all
+results are on the **log-time scale**: predictions, posterior draws, treatment
+effects and $\sigma$, also in `predict()`, `print()`, `summary()` and `plot()`.
+Only the survival curves have time on the horizontal axis. To report on the time
+scale, exponentiate the posterior draws first and summarise them afterwards: the
+exponential of a posterior mean is not the posterior mean of the exponential.
 
 ### Shrinkage priors on the step heights
 
@@ -159,7 +163,7 @@ The two most important hyperparameters are `local_hp` and `global_hp`.
 These control the horseshoe prior on the step heights (leaf parameters):
 
 $$
-\mu_{jl} \mid \lambda_{jl}, \tau_j \sim \mathcal{N}(0, \lambda_{jl}^2 \tau_j^2),
+\mu_{jl} \mid \lambda_{jl}, \tau_j \sim \mathcal{N}(0, \omega\,\lambda_{jl}^2 \tau_j^2),
 \qquad \lambda_{jl} \sim \text{C}^+(0, \texttt{local\_hp}),
 \qquad \tau_j \sim \text{C}^+(0, \texttt{global\_hp}),
 $$
@@ -183,34 +187,32 @@ parameter `k` that sets both scales:
 **`ShrinkageTrees()` and `CausalShrinkageForest()`** expose `local_hp`
 and `global_hp` directly. Leaving them `NULL` applies the same default.
 
+One default differs. `CausalShrinkageForest()` uses `p_grow = p_prune = 0.5`,
+which leaves no change moves. `CausalHorseForest()` uses 0.4 for both. Pass
+`p_grow = 0.4, p_prune = 0.4` to `CausalShrinkageForest()` to fit the same
+model as `CausalHorseForest()`.
+
 ### Choosing k
 
-The defaults are:
-
-| function | default | useful range |
-|---|---|---|
-| `HorseTrees()`, `ShrinkageTrees()` | `k = 1.0` | roughly 0.5 to 1.5 |
-| `CausalHorseForest()`, `CausalShrinkageForest()` | `k = 1.5` | 1 to 2 |
-
-These were calibrated over a range of simulated settings and gave
-near-nominal pointwise coverage for `p` between 50 and 5000. Within each
+The default is `k = 1` for all four functions. We recommend values
+between 0.5 and 1.5. In a sensitivity analysis over simulated settings,
+with continuous, right-censored and interval-censored outcomes, `k = 1`
+performed well for both prediction and treatment effects. Within the
 range:
 
-- **smaller `k` shrinks more aggressively** — tighter credible intervals,
-  more leaves pulled to zero. Better when the signal is sparse, the
-  dimension is high, the sample is small, or (for the causal models) the
-  treatment effect is close to homogeneous.
-- **larger `k` is more conservative** — wider intervals and more freedom
-  for individual leaves. Better when the function is genuinely complex
-  and the sample supports estimating it.
+- **smaller `k` shrinks more** — narrower credible intervals, and more
+  leaves pulled to zero. The intervals may under-cover, notably for
+  prediction: at `k = 0.5` the 95% intervals covered about 80% of the
+  true values.
+- **larger `k` shrinks less** — wider intervals and more freedom for
+  individual leaves, but less accurate estimates, notably for treatment
+  effects. A strong signal, or fewer trees than the default 200, can
+  call for a somewhat larger value.
 
-The defaults sit in the middle of each range, and in our simulations the
-penalty for being anywhere inside it was small.
-
-The causal range sits higher because the treatment forest enters the
-model as $b\,\tau(x)$ with $b = \pm 1/2$, halving its contribution to
-the response. Measured on the scale of that contribution the two
-recommendations nearly coincide.
+With a censored outcome, extreme predictions were rare, but they
+became more frequent with larger `k`. A likely cause is a leaf that
+contains only right-censored observations: the data then give no upper
+bound for its step height.
 
 Note that `k` scales the *product* of the two half-Cauchy scales, so the
 implied prior scale of the ensemble grows with $k^2$ — doubling `k`
@@ -273,8 +275,6 @@ When `store_posterior_sample = TRUE`, the fitted object stores the full
 $N_\text{post} \times n$ matrix of posterior draws for predictions.
 This is needed for:
 
-- `predict()` on new data (it re-runs the sampler internally, so
-  posterior samples are always produced);
 - `plot(fit, type = "ate")` and `plot(fit, type = "cate")`, which
   require the full posterior distribution;
 - `plot(fit, type = "survival")` — full posterior credible bands over
@@ -284,8 +284,9 @@ This is needed for:
   intervals for individual predictions).
 
 When `FALSE`, only posterior *means* and $\sigma$ draws are stored,
-saving memory.  `print()` and `summary()` work in both cases, but
-`predict()` will not be available.
+saving memory.  `print()`, `summary()` and `predict()` work in both cases.
+`predict()` does not use the stored draws: it runs the sampler again on the
+training data, which the fitted object always keeps.
 
 ### Treatment coding (`treatment_coding`)
 
@@ -419,7 +420,8 @@ analysis and causal inference:
 - **`ovarian`** — a semi-synthetic cohort (n = 357) built on covariates from
   the TCGA ovarian cancer (OV) study. A single data frame of 1,004 columns:
   `OS_time`, `OS_event`, `treatment`, four clinical covariates, and 997 gene
-  expression columns named by versioned Ensembl identifiers. Treatment
+  expression columns named by versioned Ensembl identifiers. The year of
+  diagnosis is simulated; the other covariates are real. Treatment
   assignment and outcomes are simulated from a known data-generating process.
   See `?ovarian` for details.
 - **`ovarian_truth`** — the quantities behind that process, one row per
@@ -1168,9 +1170,9 @@ posterior_projection(fit_chf, target = "treatment",
                      family = "tree", max_leaves = 4)
 ```
 
-We handle the scale automatically. With `timescale = "time"` the stored draws
-are on the time scale, so we take logs before we project. The output labels
-the coefficients as contributions to the log acceleration factor.
+For survival outcomes the projection is on the log-time scale, as are the
+stored draws. For the treatment effect, the coefficients are then contributions
+to the log acceleration factor.
 
 `posterior_projection()` is a generic. There is also a default method, which
 takes a plain `S` by `n` matrix of posterior draws together with the design
@@ -1293,17 +1295,18 @@ head(data.frame(
 For causal models (`CausalShrinkageForest` and `CausalHorseForest`),
 `predict()` returns three sets of posterior summaries:
 
-- **prognostic**: the control-forest prediction $\mu(\mathbf{x})$ — the
-  expected outcome under control.
+- **prognostic**: the control-forest prediction $\mu(\mathbf{x})$. With the
+  default centred coding this is the average of the expected outcomes under
+  treatment and under control.
 - **cate**: the Conditional Average Treatment Effect $\tau(\mathbf{x})$ —
   the additional effect of treatment for each individual.
-- **total**: the combined prediction $\mu(\mathbf{x}) + \tau(\mathbf{x})$
-  — the expected outcome under treatment.
+- **total**: the expected outcome under treatment. With centred coding this is
+  $\mu(\mathbf{x}) + \tau(\mathbf{x})/2$. Subtract the CATE for the expected
+  outcome under control.
 
-For survival models with `timescale = "time"`, the prognostic and total
-components are back-transformed to the original time scale (via
-$\exp(\cdot)$), and the CATE becomes a **multiplicative time ratio**:
-$\exp(\tau) > 1$ means treatment prolongs survival.
+For survival models all three are on the log-time scale. There, $\exp(\tau)$
+is the factor by which treatment multiplies the survival time, so $\tau > 0$
+means that treatment prolongs survival.
 
 The `predict()` method requires two covariate matrices — one for each
 forest — matching the columns used at fit time.

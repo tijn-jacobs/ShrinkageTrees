@@ -318,12 +318,15 @@ void ScaleMixture::Propose(Parameters& parameters,
   eta_prior->Propose(parameters, global_parameters, residual, 
                      number_of_observations, sigma, omega, random);
   
-  // Retrieve variance and compute conditional posterior mean and sd
+  // Retrieve variance and compute conditional posterior mean and sd. The
+  // observations have variance sigma^2; the prior variance does not contain it.
   double precision = 1 / (omega * eta_prior->GetVariance(parameters, 
                                                 global_parameters));
-  double cond_post_mean = residual / (number_of_observations + precision);
-  double cond_post_sd = 1 / std::sqrt(number_of_observations 
-                                            + precision);
+  double sigma_squared = sigma * sigma;
+  double cond_post_variance = 1 / (number_of_observations / sigma_squared
+                                     + precision);
+  double cond_post_mean = cond_post_variance * residual / sigma_squared;
+  double cond_post_sd = std::sqrt(cond_post_variance);
   
   // Draw normal and transform appropriately for step height
   double h = cond_post_mean + random.normal() * cond_post_sd;
@@ -344,9 +347,11 @@ double ScaleMixture::LogProposeDensity(const Parameters& parameters,
   double precision = 1 / (omega * eta_prior->GetVariance(parameters, 
                                                 global_parameters));
   
-  // Compute conditional posterior mean and variance
-  double cond_post_mean = residual / (number_of_observations + precision);
-  double cond_post_variance = 1 / (number_of_observations + precision);
+  // Compute conditional posterior mean and variance, as in Propose()
+  double sigma_squared = sigma * sigma;
+  double cond_post_variance = 1 / (number_of_observations / sigma_squared
+                                     + precision);
+  double cond_post_mean = cond_post_variance * residual / sigma_squared;
   
   double proposed_density = -0.5 * std::log(2.0 * M_PI * cond_post_variance)
     - 0.5 * std::pow((proposed_height 
@@ -381,7 +386,11 @@ double ScaleMixture::LogPrior(const Parameters& parameters,
   return eta_prior->LogPrior(parameters, global_parameters, sigma, omega) + normal_density;
 }
 
-// Compute log likelihood for the given parameters
+// Compute log likelihood for the given parameters, up to the term
+// -sum(r_i^2) / (2 sigma^2). That term does not depend on the step height, and
+// its total over the leaves is the same for every partition of the same
+// observations, so it cancels in the acceptance ratio of a tree move. Terms that
+// do depend on the partition, such as (sum r_i)^2 / n, must not be dropped.
 double ScaleMixture::LogLikelihood(const Parameters& parameters, 
                                    const Parameters& global_parameters, 
                                    const double& sum_of_observations, 
@@ -392,19 +401,9 @@ double ScaleMixture::LogLikelihood(const Parameters& parameters,
   double mean = parameters.GetParameters(0);
   double variance = sigma * sigma;
   
-  // Compute squared deviation from the mean
-  double squared_deviation = (sum_of_observations 
-                                - number_of_observations * mean) 
-    * (sum_of_observations 
-    - number_of_observations * mean) 
-    / number_of_observations;
-    
-    // Compute log-likelihood
-    double log_likelihood = -0.5 * number_of_observations 
-    * std::log(2 * M_PI * variance)
-      - squared_deviation / (2 * variance);
-      
-      return log_likelihood;
+  return -0.5 * number_of_observations * std::log(2 * M_PI * variance)
+    + (mean * sum_of_observations 
+         - 0.5 * number_of_observations * mean * mean) / variance;
 }
 
 // Global update for ScaleMixture class
@@ -433,16 +432,11 @@ bool ScaleMixture::GlobalRequired() {
 // log of the probability density function (PDF) of an Inverse Gamma(a, b) distribution.
 // Note: x, a, and b must all be positive. If not, the function returns 0.
 double log_inverse_gamma_pdf(double x, double a, double b) {
-  if (x <= 0) {
-    return 0;  // Return 0 for invalid inputs to avoid computation errors
-  }
-
-  if (a <= 0) {
-    return 0;  // Return 0 for invalid inputs to avoid computation errors
-  }
-
-  if (b <= 0) {
-    return 0;  // Return 0 for invalid inputs to avoid computation errors
+  // Outside the support the density is zero, so its log is minus infinity. A
+  // log density of 0 would be a valid value. The sampler does not get here in a
+  // normal run: the draws of these parameters are positive.
+  if (x <= 0 || a <= 0 || b <= 0) {
+    return -std::numeric_limits<double>::infinity();
   }
   
   // Compute the log of the PDF using the formula:

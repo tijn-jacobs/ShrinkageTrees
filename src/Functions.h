@@ -26,10 +26,12 @@ double GrowProbability(Tree& tree, Cutpoints& cutpoints,
 // Computes the effective count and weighted sum of residuals for left and right
 // partitions given a split variable and cutpoint. When Data has per-observation
 // weights, counts become sum(w_i) and sums become sum(w_i * res_i).
+// left_n and right_n, if given, receive the unweighted numbers of observations.
 void SufficientStatistics(Tree& tree, Tree* target_node, size_t split_var,
                           size_t cut_val, Cutpoints& cutpoints, Data& data,
                           double& left_count, double& left_sum,
-                          double& right_count, double& right_sum);
+                          double& right_count, double& right_sum,
+                          size_t* left_n = nullptr, size_t* right_n = nullptr);
 
 // Computes the log-posterior likelihood of the data given the tree structure
 // and updated variance. Only used in non-reversible algorithm.
@@ -92,7 +94,8 @@ double LogTreeRatio_PRUNE(Tree* node, const TreePrior& tree_prior,
                           Cutpoints& cutpoints);
 
 // Computes the logarithm of the tree ratio for the GROW move.
-double LogTreeRatio_GROW(size_t depth, const TreePrior& tree_prior);
+double LogTreeRatio_GROW(size_t depth, const TreePrior& tree_prior,
+                         bool left_splittable, bool right_splittable);
 
 // Computes the logarithm of the move ratio for the GROW move.
 double LogMoveRatio(size_t number_of_nogs, size_t number_of_leaves, 

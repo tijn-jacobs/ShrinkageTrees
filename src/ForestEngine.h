@@ -124,6 +124,13 @@ struct ForestEngine {
     }
   }
 
+  // Current Dirichlet concentration parameter theta (StanForest only)
+  double GetDartTheta() {
+    return (type == ForestEngineType::stan_forest_type)
+               ? stan_forest->GetDartTheta()
+               : 0.0;
+  }
+
   void UpdateGlobalScaleParameters(string prior_type,
                                    double global_parameter,
                                    double& storage_eta, // Store the updated eta at this location

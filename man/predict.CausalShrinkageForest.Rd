@@ -10,6 +10,7 @@
   newdata_treat,
   level = 0.95,
   bayesian_bootstrap = TRUE,
+  propensity = NULL,
   ...
 )
 }
@@ -30,6 +31,10 @@ Must have the same number of rows as \code{newdata_control}.}
 with Dirichlet(1, ..., 1) weights (population ATE, PATE). If \code{FALSE},
 equal \eqn{1/n} weights are used (mixed ATE, MATE).}
 
+\item{propensity}{Optional numeric vector with the propensity scores of the
+new observations. Only used for models fitted with
+\code{treatment_coding = "adaptive"}, where \code{total} depends on it.}
+
 \item{...}{Currently unused.}
 }
 \value{
@@ -41,12 +46,11 @@ posterior summaries of the prognostic function
 \item{cate}{List with \code{mean}, \code{lower}, \code{upper}:
 posterior summaries of the CATE \eqn{\tau(X_{\text{new}})}.}
 \item{total}{List with \code{mean}, \code{lower}, \code{upper}:
-posterior summaries of the total outcome
-\eqn{\mu(X_{\text{new}}) + \tau(X_{\text{new}})}.}
+posterior summaries of the expected outcome under treatment.
+\code{NULL}, with a warning, for adaptive coding without
+\code{propensity}.}
 \item{ate}{List with \code{mean}, \code{lower}, \code{upper}: posterior
-summary of the average treatment effect over \code{newdata}. For
-survival with \code{timescale = "time"}, reported as a multiplicative
-time ratio on the original scale.}
+summary of the average treatment effect over \code{newdata}.}
 \item{cate_samples}{\eqn{S \times n_{\text{new}}} matrix of posterior
 CATE draws on the scale reported in \code{cate}.}
 \item{bayesian_bootstrap}{Flag indicating whether the reported ATE CI
@@ -54,7 +58,8 @@ used Dirichlet reweighting.}
 \item{n}{Number of test observations.}
 \item{level}{Credible level used.}
 \item{outcome_type}{Outcome type inherited from the fitted model.}
-\item{timescale}{Timescale inherited from the fitted model.}
+\item{timescale}{Scale of the survival times the model was fitted to. It
+describes the input and does not affect the predictions.}
 }
 }
 \description{
@@ -63,32 +68,33 @@ data and hyperparameters, returning posterior mean predictions and credible
 interval bounds for three quantities: the \strong{prognostic function}
 (control-forest prediction \eqn{\mu(X)}), the \strong{Conditional Average
 Treatment Effect} (CATE, \eqn{\tau(X)}), and the \strong{total predicted
-outcome} (\eqn{\mu(X) + \tau(X)}).
+outcome} under treatment.
 }
 \details{
 The causal forest decomposes the expected outcome as
-\deqn{E[Y \mid X] = \mu(X) + \tau(X) \cdot W,}
+\deqn{E[Y \mid X, W] = \mu(X) + b_W \, \tau(X),}
 where \eqn{\mu(X)} is the prognostic function (control forest),
-\eqn{\tau(X)} is the CATE (treatment forest), and \eqn{W} is the
-treatment indicator.
+\eqn{\tau(X)} is the CATE (treatment forest), \eqn{W} is the treatment
+indicator and \eqn{b_W} is its coding, with \eqn{b_1 - b_0 = 1}. The
+expected outcome under treatment, returned as \code{total}, is therefore
+\eqn{\mu(X) + b_1 \tau(X)}, and under control it is \code{total} minus
+\code{cate}. The value of \eqn{b_1} is \eqn{1/2} for
+\code{treatment_coding = "centered"}, 1 for \code{"binary"} and
+\eqn{1 - \hat{e}(X)} for \code{"adaptive"}. For \code{"invariant"} it is
+\eqn{b_1 / (b_1 - b_0)} in terms of the sampled \eqn{b_0} and \eqn{b_1}.
+Only for \code{"binary"} is \eqn{\mu(X)} the expected outcome under control.
 
-For \strong{continuous} outcomes and survival with
-\code{timescale = "log"}, all three components are on the response scale:
-\code{prognostic} and \code{total} include the intercept shift
-(\eqn{+ \bar{y}}), while \code{cate} is the pure additive treatment
-effect with no intercept.
+All three components are on the scale of the outcome. \code{prognostic} and
+\code{total} include the intercept; \code{cate} is the additive treatment
+effect.
 
-For \strong{survival with \code{timescale = "time"}}, predictions are
-back-transformed to the original time scale:
-\itemize{
-\item \code{prognostic}: posterior expected baseline survival time
-\eqn{E[\exp(\mu(X))]}.
-\item \code{cate}: multiplicative effect on survival time
-\eqn{\exp(\tau(X))}; a value greater than 1 means treatment prolongs
-survival.
-\item \code{total}: posterior expected survival time under the observed
-treatment \eqn{E[\exp(\mu(X) + \tau(X))]}.
-}
+For \strong{survival} outcomes this is the log-time scale, also when the model
+was fitted with \code{timescale = "time"}. There, \eqn{\exp(\tau(X))} is the
+factor by which treatment multiplies the survival time; a value greater than
+1 means treatment prolongs survival. To report on the time scale,
+exponentiate the draws in \code{cate_samples} first and summarise them
+afterwards: the exponential of a posterior mean is not the posterior mean of
+the exponential.
 }
 \seealso{
 \code{\link{CausalHorseForest}}, \code{\link{CausalShrinkageForest}},

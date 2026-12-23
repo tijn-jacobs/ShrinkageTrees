@@ -17,8 +17,9 @@ A \code{summary.ShrinkageTrees} object with elements:
 \item{call}{The original model call.}
 \item{outcome_type}{Outcome type (\code{"continuous"}, \code{"binary"},
 \code{"right-censored"}, or \code{"interval-censored"}).}
-\item{timescale}{Timescale for survival outcomes (\code{"time"} or
-\code{"log"}).}
+\item{timescale}{Scale of the survival times the model was fitted to
+(\code{"time"} or \code{"log"}). It does not affect the summaries,
+which are on the log-time scale.}
 \item{prior}{Prior specification.}
 \item{mcmc}{MCMC settings (trees, draws, burn-in).}
 \item{data_info}{Training and test data dimensions.}
@@ -26,18 +27,21 @@ A \code{summary.ShrinkageTrees} object with elements:
 credible interval of sigma (continuous and survival outcomes only).}
 \item{predictions}{List with \code{train} (and optionally \code{test})
 prediction summaries (mean, SD, range).}
-\item{variable_importance}{Named vector of posterior inclusion
-probabilities, sorted decreasingly (if available).}
+\item{variable_importance}{Named vector, sorted decreasingly (if
+available): per covariate the average share of the splits that use it,
+or with the Dirichlet prior the posterior inclusion probability (the
+share of draws in which the covariate is used in at least one split).
+The names are the column names of \code{X_train}.}
 \item{acceptance_ratio}{MCMC acceptance ratio vector.}
-\item{diagnostics}{(When \pkg{coda} is installed) A list with
+\item{diagnostics}{(When \pkg{coda} is installed and a chain has more
+than one draw) A list with
 \code{ess} (effective sample size) and, for multi-chain fits,
 \code{rhat} (Gelman--Rubin \eqn{\hat{R}}).}
 }
 }
 \description{
 Returns an inspectable list with posterior sigma summaries, prediction
-summaries, variable importance (posterior inclusion probabilities), and
-MCMC diagnostics.
+summaries, variable importance, and MCMC diagnostics.
 }
 \seealso{
 \code{\link{print.summary.ShrinkageTrees}},

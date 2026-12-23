@@ -25,7 +25,8 @@ SurvivalDART(
 )
 }
 \arguments{
-\item{time}{Outcome vector of (non-negative) survival times. Required for
+\item{time}{Outcome vector of survival times (strictly positive when
+\code{timescale = "time"}). Required for
 right-censored outcomes; set to \code{NULL} when using interval censoring.}
 
 \item{status}{Event indicator (1 = event, 0 = censored). Required for
@@ -37,7 +38,8 @@ right-censored outcomes; derived automatically for interval censoring.}
 the column means of \code{X_train}.}
 
 \item{timescale}{Either \code{"time"} (log-transform internally) or
-\code{"log"} (already log-transformed).}
+\code{"log"} (already log-transformed). This only describes the input: all
+results are on the log-time scale.}
 
 \item{number_of_trees}{Number of trees in the ensemble. Default is 200.}
 

@@ -115,7 +115,6 @@ Rcpp::List HorseTrees_cpp(
   Rcpp::NumericMatrix store_split_probs;
   Rcpp::NumericMatrix store_split_counts;
 
-  double alpha_dirichlet = 1.0;
   if (dirichlet_bool) {
     store_alpha_dirichlet = Rcpp::NumericVector(N_post);
     store_split_probs     = Rcpp::NumericMatrix(N_post, p);
@@ -151,7 +150,7 @@ Rcpp::List HorseTrees_cpp(
     engine_type = ForestEngineType::stan_forest_type;
   }
   ForestEngine forest(engine_type, number_of_trees);
-  forest.SetTreePrior(base, power, param1, p_grow, p_prune, a_dirichlet, b_dirichlet, rho_dirichlet, false, dirichlet_bool, alpha_dirichlet); // In case of NON-RJ; param1 = step height variance
+  forest.SetTreePrior(base, power, param1, p_grow, p_prune, a_dirichlet, b_dirichlet, rho_dirichlet, false, dirichlet_bool, 0.0); // param1 = prior SD of the step heights (StanForest); 0.0 = sample theta
   forest.SetUpForest(p, n, X_train, y, nullptr, omega);
 
   
@@ -177,6 +176,10 @@ Rcpp::List HorseTrees_cpp(
   int time1 = time(&time_stamp);
   
   for (size_t i = 0; i < total; i++) {
+
+    // Let the user stop a long run. This uses no random numbers, so it does
+    // not change the draws.
+    if (i % 20 == 0) Rcpp::checkUserInterrupt();
 
     if(i == (N_burn/2) && dirichlet_bool) {
       forest.StartDirichlet();
@@ -277,6 +280,7 @@ Rcpp::List HorseTrees_cpp(
         for (size_t j = 0; j < p; ++j) {
           store_split_probs(i - N_burn, j) = probs[j];
         }
+        store_alpha_dirichlet[i - N_burn] = forest.GetDartTheta();
       }
       const std::vector<size_t>& counts = forest.GetVariableInclusionCount();
       for (size_t j = 0; j < p; ++j) store_split_counts(i - N_burn, j) = counts[j];

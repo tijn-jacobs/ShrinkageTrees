@@ -137,11 +137,15 @@ void StanForest::UpdateGlobalScaleParameters(string prior_type,
   }
 }
 
+// Gibbs update of eta, the SD of the step heights, under the prior
+//   h_l ~ N(0, eta^2),  eta ~ C+(0, A),  A = global_parameter / sqrt(num_trees).
+// With the auxiliary variable xi this prior is
+//   eta^2 | xi ~ IG(1/2, 1/xi),  xi ~ IG(1/2, 1/A^2).
 void StanForest::UpdateHalfCauchyScale(double global_parameter,
                                        double& storage_eta,
                                        Random& random)
 {
-  double sum_sq    = 0.0;
+  double sum_sq     = 0.0;
   double num_leaves = 0.0;
 
   for (size_t j = 0; j < num_trees; j++) {
@@ -150,17 +154,19 @@ void StanForest::UpdateHalfCauchyScale(double global_parameter,
 
     for (auto* leaf : leaves) {
       double step_height = leaf->GetStepHeight();
-      sum_sq    += (step_height * step_height) / (prior_info.eta * prior_info.eta);
+      sum_sq     += step_height * step_height;
       num_leaves += 1.0;
     }
   }
 
-  double shape = 0.5 * (1.0 + num_leaves);
-  double rate  = 0.5 * (1.0 + sum_sq);
+  double scale_sq = global_parameter * global_parameter /
+                    static_cast<double>(num_trees);
+  double eta_sq   = prior_info.eta * prior_info.eta;
 
-  double aux = random.gamma(shape, 1.0) / rate;
-  prior_info.eta = global_parameter /
-                   (std::sqrt(aux) * std::sqrt(static_cast<double>(num_trees)));
+  double xi = random.inv_gamma(1.0, 1.0 / scale_sq + 1.0 / eta_sq);
+  eta_sq    = random.inv_gamma(0.5 * (1.0 + num_leaves),
+                               1.0 / xi + 0.5 * sum_sq);
+
+  prior_info.eta = std::sqrt(eta_sq);
   storage_eta = prior_info.eta;
 }
-

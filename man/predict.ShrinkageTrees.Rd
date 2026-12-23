@@ -19,15 +19,18 @@ the same number of columns as the training data.}
 \value{
 A \code{ShrinkageTreesPrediction} object with elements:
 \describe{
-\item{mean}{Posterior mean predictions (length \code{nrow(newdata)}).}
+\item{mean}{Posterior mean predictions (length \code{nrow(newdata)}).
+For survival outcomes these, and the interval bounds, are on the
+log-time scale.}
 \item{lower}{Lower credible interval bound.}
 \item{upper}{Upper credible interval bound.}
 \item{n}{Number of test observations.}
 \item{level}{Credible level used.}
 \item{outcome_type}{Outcome type inherited from the fitted model.}
-\item{timescale}{Timescale inherited from the fitted model (survival only).}
+\item{timescale}{Scale of the survival times the model was fitted to. It
+describes the input and does not affect the predictions.}
 \item{predictions_sample}{(Survival only) \code{N_post} x \code{n}
-matrix of posterior predictive draws on the original scale.}
+matrix of posterior draws of the predictions on the log-time scale.}
 \item{sigma}{(Survival only) Posterior draws of sigma on the log-time
 scale (length \code{N_post}). A fixed \code{sigma} is repeated
 once per draw.}

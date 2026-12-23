@@ -36,7 +36,8 @@
 #' @param timescale For survival outcomes: either \code{"time"} (original scale, log-transformed
 #' internally) or \code{"log"} (already log-transformed). Default is \code{"time"}.
 #' Used when \code{outcome_type} is \code{"right-censored"} or
-#' \code{"interval-censored"}.
+#' \code{"interval-censored"}. This only describes the input: all results are on
+#' the log-time scale.
 #' @param number_of_trees_control Number of trees in the control forest. Default is 200.
 #' @param number_of_trees_treat Number of trees in the treatment forest. Default is 200.
 #' @param prior_type_control Type of prior on control forest step heights. One of
@@ -53,10 +54,20 @@
 #'
 #' For \code{prior_type_control = "horseshoe"} this may be left \code{NULL}, in
 #' which case it defaults to \code{k / sqrt(number_of_trees_control)} with
-#' \code{k = 1.5}. Values between 1 and 2 worked well across a range of
-#' simulated settings: \code{k} near 1 shrinks more aggressively, \code{k}
-#' near 2 is more conservative. \code{k} is also a natural target for
-#' cross-validation; see the "Choosing k" section of the package vignette.
+#' \code{k = 1} (1.5 before version 2.2.0). We recommend values of \code{k}
+#' between 0.5 and 1.5: smaller values shrink more, larger values less.
+#' \code{k} is also a natural target for cross-validation; see the "Choosing
+#' k" section of the package vignette.
+#'
+#' For the other priors the unit differs. For \code{"standard"} and
+#' \code{"dirichlet"} it is the prior standard deviation of one step height on
+#' the standardized scale: the scale of the outcome divided by its estimated
+#' standard deviation, on which the sampler works. This differs from
+#' \code{\link{ShrinkageTrees}}, where it is in the unit of the outcome. For
+#' \code{"standard-halfcauchy"} and \code{"dirichlet-halfcauchy"} it is the
+#' scale of the half-Cauchy prior on the standard deviation of the whole
+#' forest, in the unit of the outcome. If left \code{NULL} for these two
+#' priors, the scale is 2 on the standardized scale.
 #' @param local_hp_treat Local hyperparameter for the treatment forest. Same
 #' default, using \code{number_of_trees_treat}.
 #' @param global_hp_control Global hyperparameter for the control forest.
@@ -95,6 +106,13 @@
 #' \code{"standard"} and \code{"dirichlet"}.
 #' @param p_prune Probability of proposing a prune move. Default is 0.5. These are fixed at 0.5 for prior_type 
 #' \code{"standard"} and \code{"dirichlet"}.
+#'
+#' \code{p_grow} and \code{p_prune} must be positive and sum to at most 1. The
+#' remainder is the probability of a change move. With the defaults a
+#' horseshoe or half-Cauchy forest therefore gets no change moves.
+#' \code{\link{CausalHorseForest}} uses 0.4 for both, which leaves 0.2 for
+#' change moves; pass \code{p_grow = 0.4, p_prune = 0.4} to fit the same model
+#' here.
 #' @param nu Degrees of freedom for the error variance prior. Default is 3.
 #' @param q Quantile parameter for error variance prior. Default is 0.90.
 #' @param sigma Optional known standard deviation of the outcome. If NULL, estimated from data.
@@ -117,15 +135,19 @@
 #'   \eqn{\hat{e}(x_i)} for training observations. Required when
 #'   \code{treatment_coding = "adaptive"}.
 #' @param propensity_test Optional numeric vector of propensity scores for
-#'   test observations. Only used when \code{treatment_coding = "adaptive"}.
-#'   Defaults to \code{0.5} for all test observations if not provided.
+#'   test observations, one value per test row. Only used when
+#'   \code{treatment_coding = "adaptive"}. If it is not provided, \code{0.5} is
+#'   used for every test row, with a warning: \code{test_predictions} then
+#'   assumes a propensity score of 0.5.
 #' @param n_chains Number of independent MCMC chains to run. Default is
 #'   \code{1} (standard single-chain behaviour). When \code{n_chains > 1} the
 #'   chains are run in parallel via \code{parallel::mclapply} and their
 #'   posterior samples are pooled into a single \code{CausalShrinkageForest}
 #'   object, so all existing \code{print} and \code{summary} methods work
 #'   without modification. On Windows, \code{mclapply} falls back to
-#'   sequential execution.
+#'   sequential execution. Each chain has its own random number stream, derived
+#'   from the current seed, so \code{set.seed()} makes the fit reproducible for
+#'   any number of cores.
 #' @param verbose Logical; whether to print verbose output. Default is \code{TRUE}.
 #'
 #' @return An S3 object of class \code{"CausalShrinkageForest"} containing:
@@ -136,7 +158,8 @@
 #'   \item{test_predictions_control}{Estimated control outcomes on test data.}
 #'   \item{train_predictions_treat}{Estimated treatment effects on training data.}
 #'   \item{test_predictions_treat}{Estimated treatment effects on test data.}
-#'   \item{sigma}{Vector of posterior samples for the error standard deviation.}
+#'   \item{sigma}{Vector of posterior samples for the error standard deviation,
+#'   on the scale of the outcome (log time for survival outcomes).}
 #'   \item{acceptance_ratio_control}{Average acceptance ratio in control forest.}
 #'   \item{acceptance_ratio_treat}{Average acceptance ratio in treatment forest.}
 #'   \item{train_predictions_sample_control}{Matrix of posterior samples for control predictions 
@@ -147,6 +170,10 @@
 #'   (if \code{store_posterior_sample = TRUE}).}
 #'   \item{test_predictions_sample_treat}{Matrix of posterior samples for treatment effects 
 #'   (if \code{store_posterior_sample = TRUE}).}
+#'   \item{global_parameters_control, global_parameters_treat}{Posterior draws
+#'   of the standard deviation of a step height, on the scale of the outcome.
+#'   Only for the \code{"standard-halfcauchy"} and
+#'   \code{"dirichlet-halfcauchy"} priors.}
 #' }
 #'
 #' @details
@@ -174,6 +201,12 @@
 #' whose concentration is controlled by a Beta sparsity parameter 
 #' (\code{a_dirichlet}, \code{b_dirichlet}) and an expected sparsity level 
 #' \code{rho_dirichlet}.
+#'
+#' For survival outcomes, the outcome is centred and scaled with a censored
+#' normal fit. This fit uses \code{survival::survreg()} if the \pkg{survival}
+#' package is installed, and \code{stats::optim()} otherwise. The two agree to
+#' about six digits. A fit is therefore not identical draw by draw on machines
+#' with and without \pkg{survival}.
 #'
 #' @references
 #' Jacobs, T., van Wieringen, W. N., & van der Pas, S. L. (2026).
@@ -333,6 +366,13 @@ CausalShrinkageForest <- function(y = NULL,
                                   n_chains = 1,
                                   verbose = TRUE) {
 
+  # Checked before the chains are started, so that a wrong value stops here
+  timescale <- match.arg(timescale, c("time", "log"))
+  .check_sampler_settings(N_post, N_burn,
+                          c(number_of_trees_control, number_of_trees_treat),
+                          p_grow, p_prune)
+  .check_sigma(sigma)
+
   # ── Multi-chain dispatch ──────────────────────────────────────────────────
   if (n_chains > 1) {
     # All evaluated arguments, passed on to the per-chain calls
@@ -366,7 +406,7 @@ CausalShrinkageForest <- function(y = NULL,
   
   # Prior-specific checks
   #
-  # For the horseshoe, unsupplied scales fall back to the calibrated default
+  # For the horseshoe, unsupplied scales fall back to the default
   # k / sqrt(number_of_trees) with k = HORSESHOE_K_CAUSAL, applied per forest
   # using that forest's own tree count. Any argument may still be given alone.
   if (prior_type_control == "horseshoe") {
@@ -420,10 +460,6 @@ CausalShrinkageForest <- function(y = NULL,
 
     global_hp_control <- 1          # placeholder (ignored by C++)
     reversible_flag_control <- FALSE
-
-    if (delayed_proposal > 0) {
-      delayed_proposal <- 0
-    }
   }
 
   if (prior_type_control %in% c("dirichlet", "dirichlet-halfcauchy")) {
@@ -441,10 +477,6 @@ CausalShrinkageForest <- function(y = NULL,
 
     global_hp_control <- 1          # placeholder (ignored by C++)
     reversible_flag_control <- FALSE
-
-    if (delayed_proposal > 0) {
-      delayed_proposal <- 0
-    }
   }
 
   if (prior_type_treat %in% c("standard", "dirichlet")) {
@@ -457,10 +489,6 @@ CausalShrinkageForest <- function(y = NULL,
 
     global_hp_treat <- 1          # placeholder (ignored by C++)
     reversible_flag_treat <- FALSE
-
-    if (delayed_proposal > 0) {
-      delayed_proposal <- 0
-    }
   } 
 
   if (prior_type_treat %in% c("dirichlet", "dirichlet-halfcauchy")) {
@@ -478,11 +506,14 @@ CausalShrinkageForest <- function(y = NULL,
 
     global_hp_treat <- 1          # placeholder (ignored by C++)
     reversible_flag_treat <- FALSE
-
-    if (delayed_proposal > 0) {
-      delayed_proposal <- 0
-    }
   } 
+
+  # The reversible jump moves draw the step heights of a proposed tree in these
+  # iterations; without any, the proposal would ignore the data. Forests with a
+  # conjugate prior do not use the argument.
+  if ((reversible_flag_control || reversible_flag_treat) && delayed_proposal < 1)
+    stop("delayed_proposal must be at least 1 for the 'horseshoe' and ",
+         "'half-cauchy' priors.")
 
   # Check outcome_type value
   allowed_types <- c("continuous", "right-censored", "interval-censored")
@@ -495,6 +526,9 @@ CausalShrinkageForest <- function(y = NULL,
   if (is.null(y) && outcome_type != "interval-censored") {
     stop("'y' is required when outcome_type is not 'interval-censored'.")
   }
+
+  # The checks below assume complete numeric input
+  .check_outcome(y, status, left_time, right_time, outcome_type)
 
   # Check interval-censored arguments
   if (outcome_type == "interval-censored") {
@@ -523,14 +557,16 @@ CausalShrinkageForest <- function(y = NULL,
   }
 
   # Check survival data and timescale
-  if (outcome_type == "right-censored" && timescale == "time" && any(y < 0)) {
-    stop("Outcome contains negative values, but timescale = 'time' for survival
-         data requires non-negative times.")
+  if (outcome_type == "right-censored" && timescale == "time" && any(y <= 0)) {
+    stop("Outcome contains non-positive values, but timescale = 'time' for survival
+         data requires strictly positive times.")
   }
   
   # Coerce to matrix so nrow/ncol are always defined
   if (!is.matrix(X_train_control)) X_train_control <- as.matrix(X_train_control)
   if (!is.matrix(X_train_treat))   X_train_treat   <- as.matrix(X_train_treat)
+  .check_covariates(X_train_control, "X_train_control")
+  .check_covariates(X_train_treat,   "X_train_treat")
 
   # Retrieve dimensions of training data
   n_train   <- nrow(X_train_control)
@@ -551,8 +587,6 @@ CausalShrinkageForest <- function(y = NULL,
   if (!all(treatment_indicator_train %in% c(0, 1))) {
     stop("treatment_indicator_train must contain only 0 and 1.")
   }
-  if (p_control < 1L) stop("X_train_control must have at least one column.")
-  if (p_treat   < 1L) stop("X_train_treat must have at least one column.")
 
   # Validate treatment_coding
   treatment_coding <- match.arg(treatment_coding, c("centered", "binary", "adaptive", "invariant"))
@@ -562,15 +596,22 @@ CausalShrinkageForest <- function(y = NULL,
   if (!is.null(propensity) && length(propensity) != n_obs) {
     stop("Length of 'propensity' must match the number of training observations.")
   }
+  if (!is.null(propensity) && (!is.numeric(propensity) || anyNA(propensity))) {
+    stop("'propensity' must be numeric and must not contain missing values.")
+  }
 
   # Prepare propensity vectors for C++
   propensity_train_cpp <- if (!is.null(propensity)) as.numeric(propensity) else numeric(n_obs)
 
-  # If test provided, check
+  # If test provided, check. One test matrix without the other cannot be used.
+  if (is.null(X_test_control) != is.null(X_test_treat))
+    stop("Supply both X_test_control and X_test_treat, or neither.")
   test_provided_flag <- !is.null(X_test_control) && !is.null(X_test_treat)
   if (!is.null(X_test_control) && !is.null(X_test_treat)) {
     if (!is.matrix(X_test_control)) X_test_control <- as.matrix(X_test_control)
     if (!is.matrix(X_test_treat))   X_test_treat   <- as.matrix(X_test_treat)
+    .check_covariates(X_test_control, "X_test_control")
+    .check_covariates(X_test_treat,   "X_test_treat")
     n_test <- nrow(X_test_control)
     if (nrow(X_test_treat) != n_test) {
       stop("X_test_control and X_test_treat must have the same number of rows.")
@@ -582,6 +623,22 @@ CausalShrinkageForest <- function(y = NULL,
     if (!is.null(treatment_indicator_test) && 
         length(treatment_indicator_test) != n_test) {
       stop("treatment_indicator_test length must match number of test rows.")
+    }
+    if (!is.null(treatment_indicator_test) &&
+        !all(treatment_indicator_test %in% c(0, 1))) {
+      stop("treatment_indicator_test must contain only 0 and 1.")
+    }
+    # The sampler reads one propensity score per test row
+    if (!is.null(propensity_test)) {
+      if (length(propensity_test) != n_test)
+        stop("Length of 'propensity_test' must match the number of test rows.")
+      if (!is.numeric(propensity_test) || anyNA(propensity_test))
+        stop("'propensity_test' must be numeric and must not contain missing values.")
+    } else if (treatment_coding == "adaptive") {
+      warning("treatment_coding = 'adaptive' with test data but without ",
+              "'propensity_test': 0.5 is used for every test row, so ",
+              "'test_predictions' may be off. The treatment effects ",
+              "('test_predictions_treat') do not depend on it.")
     }
     X_test_control <- as.numeric(t(X_test_control))
     X_test_treat <- as.numeric(t(X_test_treat))
@@ -600,8 +657,9 @@ CausalShrinkageForest <- function(y = NULL,
     treatment_indicator_test <- as.integer(treatment_indicator_test)
   }
 
-  # Prepare propensity for test data
-  propensity_test_cpp <- if (!is.null(propensity_test)) {
+  # Prepare propensity for test data. Without test data the sampler predicts
+  # one placeholder row, so a supplied propensity_test is not used.
+  propensity_test_cpp <- if (test_provided_flag && !is.null(propensity_test)) {
     as.numeric(propensity_test)
   } else {
     rep(0.5, n_test)
@@ -631,11 +689,15 @@ CausalShrinkageForest <- function(y = NULL,
   
   survival <- outcome_type %in% c("right-censored", "interval-censored")
 
-  # For interval-censored: derive y/status/ic_indicator from left_time/right_time
+  # Survival times go to the log scale here, whatever the timescale of the
+  # input. For interval-censored: derive y/status/ic_indicator from the bounds,
+  # after taking logs, so that the midpoints do not depend on timescale.
   ic_indicator <- NULL
-  if (outcome_type == "interval-censored") {
-    left_time <- as.numeric(left_time)
-    right_time <- as.numeric(right_time)
+  if (outcome_type == "right-censored") {
+    y <- .to_log_time(as.numeric(y), timescale)
+  } else if (outcome_type == "interval-censored") {
+    left_time  <- .to_log_time(as.numeric(left_time),  timescale)
+    right_time <- .to_log_time(as.numeric(right_time), timescale)
 
     ic           <- .interval_censoring(left_time, right_time)
     status       <- ic$status
@@ -646,7 +708,7 @@ CausalShrinkageForest <- function(y = NULL,
     right_time[!is.finite(right_time)] <- left_time[!is.finite(right_time)]
   }
 
-  # Save originals for data slot (used by predict())
+  # Save before centering/standardizing (for predict())
   y_causal_raw      <- y
   status_causal_raw <- status
   left_time_raw     <- if (outcome_type == "interval-censored") left_time else NULL
@@ -657,29 +719,12 @@ CausalShrinkageForest <- function(y = NULL,
   # y_mean, and the data-based scale estimate sigma_data.
   if (outcome_type == "right-censored") {
 
-    # Convert y to numeric for C++ compatibility
-    y <- as.numeric(y)
-
-    # Log-transform survival times if timescale = "time"
-    if (timescale == "time") {
-      y <- log(y)
-    }
-
     # Obtain estimated mean and standard deviation using censored_info()
     cens_inf   <- censored_info(y, status)
     y_mean     <- cens_inf$mu
     sigma_data <- cens_inf$sd
 
   } else if (outcome_type == "interval-censored") {
-
-    y <- as.numeric(y)
-
-    # Log-transform if timescale = "time"
-    if (timescale == "time") {
-      y <- log(y)
-      left_time <- log(left_time)
-      right_time <- log(right_time)
-    }
 
     # Estimate mu and sd. right_time was collapsed onto left_time above so the
     # C++ layer gets a finite boundary, but Surv(type = "interval2") reads
@@ -710,6 +755,7 @@ CausalShrinkageForest <- function(y = NULL,
   # ── Shared from here on ───────────────────────────────────────────────────
   # Determine sigma (scale parameter) and whether it is known
   if (is.null(sigma)) {
+    .check_scale(sigma_data)
     sigma_hat <- sigma_data
     sigma_known <- FALSE
   } else {
@@ -726,9 +772,11 @@ CausalShrinkageForest <- function(y = NULL,
     local_hp_treat <- if (is.null(local_hp_treat)) 2.0 else local_hp_treat / sigma_hat
   }
 
-  # Compute lambda parameter for error distribution prior
+  # Compute lambda parameter for error distribution prior. The sampler works
+  # on the outcome divided by sigma_hat, so on that scale the prior puts
+  # probability q on an error SD below 1.
   qchi <- qchisq(1.0 - q, nu)
-  lambda <- (sigma_hat^2 * qchi) / nu
+  lambda <- qchi / nu
 
   # Center and standardize the outcome
   y <- (y - y_mean) / sigma_hat
@@ -792,7 +840,7 @@ CausalShrinkageForest <- function(y = NULL,
     b_dirichlet_controlSEXP = b_dirichlet_control,
     rho_dirichlet_controlSEXP = rho_dirichlet_control,
     sigma_knownSEXP = sigma_known,
-    sigmaSEXP = sigma_hat,
+    sigmaSEXP = 1,   # sigma_hat on the standardized scale
     lambdaSEXP = lambda,
     nuSEXP = nu,
     N_postSEXP = N_post,
@@ -806,19 +854,11 @@ CausalShrinkageForest <- function(y = NULL,
     propensity_testSEXP = propensity_test_cpp
   )
 
-  # Back-transform predictions to the original scale. The total and the
-  # prognostic part are shifted by y_mean; the treatment effect is a
-  # difference, so it is only rescaled. Survival predictions are exponentiated
-  # when timescale = "time".
-  on_time_scale <- survival && timescale == "time"
-  back_outcome <- function(x) {
-    x <- x * sigma_hat + y_mean
-    if (on_time_scale) exp(x) else x
-  }
-  back_effect <- function(x) {
-    x <- x * sigma_hat
-    if (on_time_scale) exp(x) else x
-  }
+  # Back to the scale of the outcome: log time for survival outcomes, whatever
+  # the timescale of the input. The total and the prognostic part are shifted
+  # by y_mean; the treatment effect is a difference, so it is only rescaled.
+  back_outcome <- function(x) x * sigma_hat + y_mean
+  back_effect  <- function(x) x * sigma_hat
 
   # Total
   fit$train_predictions <- back_outcome(fit$train_predictions)
@@ -844,9 +884,20 @@ CausalShrinkageForest <- function(y = NULL,
       back_effect(fit$test_predictions_sample_treat)
   }
 
-  # remove burn-in of sigma
+  # Remove burn-in of sigma and put it on the scale of the outcome. Select the
+  # kept draws: a negative index would drop every draw when N_burn = 0.
   if (!sigma_known) {
-    fit$sigma <- fit$sigma[-seq_len(N_burn)]
+    fit$sigma <- fit$sigma[N_burn + seq_len(N_post)] * sigma_hat
+  } else {
+    fit$sigma <- sigma_hat   # the value the user gave
+  }
+
+  # Draws of the SD of the step heights ("standard-halfcauchy" priors only).
+  # The sampler returns one value per iteration on the standardized scale;
+  # keep the same draws as for sigma and put them on the scale of the outcome.
+  for (field in c("global_parameters_control", "global_parameters_treat")) {
+    if (!is.null(fit[[field]]))
+      fit[[field]] <- fit[[field]][N_burn + seq_len(N_post)] * sigma_hat
   }
 
   obj <- NewCausalShrinkageForest(

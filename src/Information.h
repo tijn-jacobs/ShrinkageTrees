@@ -125,12 +125,8 @@ class Cutpoints {
   // Number of covariates (features) for which cutpoints are generated
   size_t p;
 
-  // Flag to determine whether the cutpoints are uniform or based on the data
-  bool uniform;
-
-  // Default constructor initializes the values vector, sets p to 0, and uniform
-  // to false
-  Cutpoints() : values(), p(0), uniform(false) {}
+  // Default constructor initializes the values vector and sets p to 0
+  Cutpoints() : values(), p(0) {}
 
   // Function to set cutpoints based on the number of cuts and observed data
   void SetCutpoints(size_t p, size_t n, double* X, int* number_of_cuts);

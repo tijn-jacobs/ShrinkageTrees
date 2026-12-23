@@ -49,7 +49,7 @@ For reproducibility, call \code{set.seed()} before invoking the function
 to fix the Dirichlet draws.
 }
 \examples{
-# Small toy causal model (binary outcome, for speed)
+# Small toy causal model (few trees and draws, for speed)
 set.seed(1)
 n <- 40; p <- 3
 X <- matrix(runif(n * p), ncol = p)

@@ -266,8 +266,6 @@ Rcpp::List CausalHorseForest_cpp(
 
   store_split_counts_control = Rcpp::NumericMatrix(N_post, p_control);
   store_split_counts_treat = Rcpp::NumericMatrix(N_post, p_treat);
-  double alpha_dirichlet_control = 1.0;
-  double alpha_dirichlet_treat = 1.0;
 
   if (dirichlet_bool_control) {
     store_alpha_dirichlet_control = Rcpp::NumericVector(N_post);
@@ -314,7 +312,13 @@ Rcpp::List CausalHorseForest_cpp(
     engine_type_control = ForestEngineType::stan_forest_type;
   }
   ForestEngine forest_control(engine_type_control, no_trees_control);
-  forest_control.SetTreePrior(base_control, power_control, param1_control, p_grow_control, p_prune_control, a_dirichlet_control, b_dirichlet_control, rho_dirichlet_control, false, dirichlet_bool_control, alpha_dirichlet_control); // In case of NON-RJ; param1 = step height variance
+  // Prior SD of the step heights (StanForest only). For "standard-halfcauchy"
+  // this is the starting value, the scale of its half-Cauchy prior.
+  double eta_control = param1_control;
+  if (prior_type_control == "standard-halfcauchy") {
+    eta_control /= std::sqrt(static_cast<double>(no_trees_control));
+  }
+  forest_control.SetTreePrior(base_control, power_control, eta_control, p_grow_control, p_prune_control, a_dirichlet_control, b_dirichlet_control, rho_dirichlet_control, false, dirichlet_bool_control, 0.0); // 0.0 = sample theta
   forest_control.SetUpForest(p_control, n, X_train_control, augmented_outcome_control, nullptr, omega_control); // Use augmented outcome for y
 
 
@@ -346,7 +350,11 @@ Rcpp::List CausalHorseForest_cpp(
     engine_type_treat = ForestEngineType::stan_forest_type;
   }
   ForestEngine forest_treat(engine_type_treat, no_trees_treat);
-  forest_treat.SetTreePrior(base_treat, power_treat, param1_treat, p_grow_treat, p_prune_treat, a_dirichlet_treat, b_dirichlet_treat, rho_dirichlet_treat, false, dirichlet_bool_treat, alpha_dirichlet_treat); // In case of NON-RJ; param1 = step height variance
+  double eta_treat = param1_treat;  // As for the control forest
+  if (prior_type_treat == "standard-halfcauchy") {
+    eta_treat /= std::sqrt(static_cast<double>(no_trees_treat));
+  }
+  forest_treat.SetTreePrior(base_treat, power_treat, eta_treat, p_grow_treat, p_prune_treat, a_dirichlet_treat, b_dirichlet_treat, rho_dirichlet_treat, false, dirichlet_bool_treat, 0.0); // 0.0 = sample theta
   forest_treat.SetUpForest(p_treat, n, X_train_treat, augmented_outcome_treat, nullptr, omega_treat); // Use augmented outcome for y
 
   // Initialize the C-based random number generator
@@ -362,6 +370,10 @@ Rcpp::List CausalHorseForest_cpp(
 
   // Start the MCMC loop
   for (size_t i = 0; i < N_post + N_burn; i++) {
+
+    // Let the user stop a long run. This uses no random numbers, so it does
+    // not change the draws.
+    if (i % 20 == 0) Rcpp::checkUserInterrupt();
 
     // Print progress bar
     if (verbose) {
@@ -436,12 +448,6 @@ Rcpp::List CausalHorseForest_cpp(
     );
     forest_treat.SetWeights(nullptr);  // Clear weights after treatment forest update
 
-    // Update the augmented outcome for the prognostic model
-    for (size_t k = 0; k < n; k++) {
-      double b = b_train[k];
-      augmented_outcome_control[k] = y[k] - b * forest_treat.GetPrediction(k);
-    }
-
     // Update b0, b1 for invariant treatment coding (outer Gibbs step)
     if (invariant) {
       UpdateInvariantCoding(
@@ -505,6 +511,14 @@ Rcpp::List CausalHorseForest_cpp(
       n,
       random
     );
+
+    // Update the augmented outcome for the prognostic model. This must come
+    // after the draws of the censored times (y) and of b0 and b1 (b_train), so
+    // that the next sweep fits the prognostic forest to their current values.
+    for (size_t k = 0; k < n; k++) {
+      double b = b_train[k];
+      augmented_outcome_control[k] = y[k] - b * forest_treat.GetPrediction(k);
+    }
 
     // Storing the posterior info after burn-in
     if (i >= N_burn) {
@@ -584,6 +598,7 @@ Rcpp::List CausalHorseForest_cpp(
         for (size_t j = 0; j < p_control; ++j) {
           store_split_probs_control(i - N_burn, j) = probs_control[j];
         }
+        store_alpha_dirichlet_control[i - N_burn] = forest_control.GetDartTheta();
       }
       const std::vector<size_t>& counts_control = forest_control.GetVariableInclusionCount();
       for (size_t j = 0; j < p_control; ++j) store_split_counts_control(i - N_burn, j) = counts_control[j];
@@ -594,6 +609,7 @@ Rcpp::List CausalHorseForest_cpp(
         for (size_t j = 0; j < p_treat; ++j) {
           store_split_probs_treat(i - N_burn, j) = probs_treat[j];
         }
+        store_alpha_dirichlet_treat[i - N_burn] = forest_treat.GetDartTheta();
       }
       const std::vector<size_t>& counts_treat = forest_treat.GetVariableInclusionCount();
       for (size_t j = 0; j < p_treat; ++j) store_split_counts_treat(i - N_burn, j) = counts_treat[j];

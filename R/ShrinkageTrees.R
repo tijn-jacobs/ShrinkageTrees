@@ -31,17 +31,23 @@
 #' \code{"time"} (nonnegative follow-up times, will be log-transformed
 #' internally) or \code{"log"} (already log-transformed). Used when
 #' \code{outcome_type} is \code{"right-censored"} or
-#' \code{"interval-censored"}.
+#' \code{"interval-censored"}. This only describes the input: all results are on
+#' the log-time scale.
 #' @param number_of_trees Number of trees in the ensemble. Default is 200.
 #' @param prior_type Type of prior on the step heights. Options include
-#' `"horseshoe"`, `"half-cauchy"`, `"standard"` and `"dirichlet"`.
+#' `"horseshoe"`, `"half-cauchy"`, `"standard"` and `"dirichlet"`. The Dirichlet
+#' prior is not available for binary outcomes.
 #' @param local_hp Local hyperparameter controlling shrinkage on individual
 #' step heights. Required for `prior_type = "standard"`.
 #'
+#' For `prior_type = "standard"` and `"dirichlet"` this is the prior standard
+#' deviation of a step height in the unit of the outcome (log time for survival
+#' outcomes, the probit scale for binary outcomes).
+#'
 #' For `prior_type = "horseshoe"` this may be left `NULL`, in which case it
-#' defaults to `k / sqrt(number_of_trees)` with `k = 1.0`. Values of `k`
-#' between roughly 0.5 and 1.5 worked well across a wide range of
-#' simulation settings; `k` is also a natural target for cross-validation.
+#' defaults to `k / sqrt(number_of_trees)` with `k = 1.0`. We recommend
+#' values of `k` between 0.5 and 1.5: smaller values shrink more. `k` is also
+#' a natural target for cross-validation.
 #' See the "Choosing k" section of the package vignette.
 #' @param global_hp Global hyperparameter controlling overall shrinkage.
 #' Ignored for `prior_type = "half-cauchy"` or `"standard"`.
@@ -83,16 +89,20 @@
 #'   posterior samples are pooled into a single \code{ShrinkageTrees} object,
 #'   so all existing \code{print}, \code{summary}, and \code{predict} methods
 #'   work without modification. On Windows, \code{mclapply} falls back to
-#'   sequential execution.
+#'   sequential execution. Each chain has its own random number stream, derived
+#'   from the current seed, so \code{set.seed()} makes the fit reproducible for
+#'   any number of cores.
 #' @param verbose Logical; whether to print verbose output. Default is TRUE.
 #'
 #' @return An S3 object of class "ShrinkageTrees" containing the following elements:
 #' \describe{
 #'   \item{train_predictions}{Vector of posterior mean predictions on the
-#'   training data.}
+#'   training data. For binary outcomes these are on the probit scale;
+#'   see \code{train_probabilities} for the probabilities.}
 #'   \item{test_predictions}{Vector of posterior mean predictions on the test
 #'   data (or on mean covariate vector if `X_test` not provided).}
-#'   \item{sigma}{Vector of posterior samples of the error variance.}
+#'   \item{sigma}{Vector of posterior samples of the error standard deviation,
+#'   on the scale of the outcome (log time for survival outcomes).}
 #'   \item{acceptance_ratio}{Average acceptance ratio across trees during
 #'   sampling.}
 #'   \item{train_predictions_sample}{Matrix of posterior samples of training
@@ -140,6 +150,12 @@
 #' whose concentration is controlled by a Beta sparsity parameter 
 #' (\code{a_dirichlet}, \code{b_dirichlet}) and an expected sparsity level 
 #' \code{rho_dirichlet}. 
+#'
+#' For survival outcomes, the outcome is centred and scaled with a censored
+#' normal fit. This fit uses \code{survival::survreg()} if the \pkg{survival}
+#' package is installed, and \code{stats::optim()} otherwise. The two agree to
+#' about six digits. A fit is therefore not identical draw by draw on machines
+#' with and without \pkg{survival}.
 #'
 #' @references
 #' Jacobs, T., van Wieringen, W. N., & van der Pas, S. L. (2026).
@@ -267,6 +283,11 @@ ShrinkageTrees <- function(y = NULL,
                            n_chains = 1,
                            verbose = TRUE) {
 
+  # Checked before the chains are started, so that a wrong value stops here
+  timescale <- match.arg(timescale, c("time", "log"))
+  .check_sampler_settings(N_post, N_burn, number_of_trees, p_grow, p_prune)
+  .check_sigma(sigma)
+
   # ── Multi-chain dispatch ──────────────────────────────────────────────────
   if (n_chains > 1) {
     # All evaluated arguments, passed on to the per-chain calls
@@ -290,6 +311,9 @@ ShrinkageTrees <- function(y = NULL,
     stop("'y' is required when outcome_type is not 'interval-censored'.")
   }
 
+  # The checks below assume complete numeric input
+  .check_outcome(y, status, left_time, right_time, outcome_type)
+
   # Check interval-censored arguments
   if (outcome_type == "interval-censored") {
     if (is.null(left_time) || is.null(right_time))
@@ -309,10 +333,14 @@ ShrinkageTrees <- function(y = NULL,
   if (!prior_type %in% allowed_prior) {
     stop("Invalid prior_type. Choose 'horseshoe', 'half-cauchy', 'standard' or 'dirichlet'.")
   }
+  if (outcome_type == "binary" && prior_type == "dirichlet") {
+    stop("prior_type = 'dirichlet' is not available for outcome_type = 'binary'. ",
+         "Choose 'horseshoe', 'half-cauchy' or 'standard'.")
+  }
 
   # Prior-specific checks
   #
-  # For the horseshoe, unsupplied scales fall back to the calibrated default
+  # For the horseshoe, unsupplied scales fall back to the default
   # k / sqrt(number_of_trees) with k = HORSESHOE_K_SINGLE, so users need not
   # supply them. Either argument may still be given on its own.
   if (prior_type == "horseshoe") {
@@ -352,6 +380,12 @@ ShrinkageTrees <- function(y = NULL,
     }
   }
 
+  # The reversible jump moves draw the step heights of a proposed tree in these
+  # iterations; without any, the proposal would ignore the data.
+  if (reversible_flag && delayed_proposal < 1)
+    stop("delayed_proposal must be at least 1 for the 'horseshoe' and ",
+         "'half-cauchy' priors.")
+
   # Check consistency with status argument
   if (outcome_type == "right-censored" && is.null(status)) {
     stop("You specified outcome_type = 'right-censored', but did not provide a
@@ -370,21 +404,26 @@ ShrinkageTrees <- function(y = NULL,
   if (outcome_type == "binary" && !all(y %in% c(0, 1))) {
     stop("For outcome_type = 'binary', y must contain only 0 and 1.")
   }
+  if (outcome_type == "binary" && length(unique(y)) < 2) {
+    stop("For outcome_type = 'binary', y must contain both 0 and 1.")
+  }
   if (outcome_type != "binary" && !is.null(y) && all(y %in% c(0, 1))) {
     warning("The outcome y contains only 0 and 1, but outcome_type is not set to
             'binary'. Consider setting outcome_type = 'binary'.")
   }
 
   # Check survival data and timescale
-  if (outcome_type == "right-censored" && timescale == "time" && any(y < 0)) {
-    stop("Outcome contains negative values, but timescale = 'time' for survival
-         data requires non-negative times.")
+  if (outcome_type == "right-censored" && timescale == "time" && any(y <= 0)) {
+    stop("Outcome contains non-positive values, but timescale = 'time' for survival
+         data requires strictly positive times.")
   }
 
   # Coerce to matrix so nrow/ncol are always defined (e.g. a single covariate
   # passed as a plain vector)
   if (!is.matrix(X_train)) X_train <- as.matrix(X_train)
   if (!is.null(X_test) && !is.matrix(X_test)) X_test <- as.matrix(X_test)
+  .check_covariates(X_train, "X_train")
+  .check_covariates(X_test,  "X_test")
 
   # Retrieve dimensions of training data
   n_train <- nrow(X_train)
@@ -471,10 +510,16 @@ ShrinkageTrees <- function(y = NULL,
       verboseSEXP = verbose
     )
 
-    # Add the pnorm transform
-    fit$train_probabilities <- pnorm(fit$train_predictions)
-    fit$test_probabilities<- pnorm(fit$test_predictions)
+    # The sampler fits P(y = 1) = pnorm(f + latent_threshold). It returns f and
+    # the posterior means of the probabilities. Add the offset to f, as y_mean is
+    # added for the other outcomes.
+    fit$train_predictions <- fit$train_predictions + latent_threshold
+    fit$test_predictions  <- fit$test_predictions  + latent_threshold
+
     if (store_posterior_sample) {
+      fit$train_predictions_sample <- fit$train_predictions_sample + latent_threshold
+      fit$test_predictions_sample  <- fit$test_predictions_sample  + latent_threshold
+
       fit$train_probabilities_sample <- pnorm(fit$train_predictions_sample)
       fit$test_probabilities_sample <- pnorm(fit$test_predictions_sample)
     }
@@ -486,13 +531,8 @@ ShrinkageTrees <- function(y = NULL,
     # the centring mean y_mean, and the data-based scale estimate sigma_data.
     if (outcome_type == "right-censored") {
 
-      # Convert y to numeric for C++ compatibility
-      y <- as.numeric(y)
-
-      # Log-transform survival times if timescale = "time"
-      if (timescale == "time") {
-        y <- log(y)
-      }
+      # Plain numeric vector of log times
+      y <- .to_log_time(as.numeric(y), timescale)
 
       # Save y before centering/standardizing (for predict())
       y_train_raw <- y
@@ -504,21 +544,16 @@ ShrinkageTrees <- function(y = NULL,
 
     } else if (outcome_type == "interval-censored") {
 
-      left_time <- as.numeric(left_time)
-      right_time <- as.numeric(right_time)
+      # Take logs first: the starting value of an interval-censored time is the
+      # midpoint of its bounds, and that must not depend on timescale
+      left_time  <- .to_log_time(as.numeric(left_time),  timescale)
+      right_time <- .to_log_time(as.numeric(right_time), timescale)
 
       # Derive status, interval-censoring indicator and initial y for MCMC
       ic           <- .interval_censoring(left_time, right_time)
       status       <- ic$status
       ic_indicator <- ic$ic_indicator
       y            <- ic$y
-
-      # Log-transform if timescale = "time"
-      if (timescale == "time") {
-        y <- log(y)
-        left_time <- log(left_time)
-        right_time <- log(right_time)
-      }
 
       # Estimate mu and sd. This must see the ORIGINAL bounds: right_time is
       # still Inf for the right-censored subjects, and Surv(type = "interval2")
@@ -555,17 +590,23 @@ ShrinkageTrees <- function(y = NULL,
     # ── Shared from here on ─────────────────────────────────────────────────
     # Determine sigma (scale parameter) and whether it is known
     if (is.null(sigma)) {
+      .check_scale(sigma_data)
       sigma_hat <- sigma_data
-      if (prior_type == "standard" || prior_type == "dirichlet") sigma_hat <- 1
       sigma_known <- FALSE
     } else {
       sigma_hat <- sigma
       sigma_known <- TRUE
     }
 
-    # Compute lambda parameter for error distribution prior
+    # The step height SD of the conjugate normal prior is given on the outcome
+    # scale; the sampler works on the standardized scale.
+    if (prior_type %in% c("standard", "dirichlet")) local_hp <- local_hp / sigma_hat
+
+    # Compute lambda parameter for error distribution prior. The sampler works
+    # on the outcome divided by sigma_hat, so on that scale the prior puts
+    # probability q on an error SD below 1.
     qchi <- qchisq(1.0 - q, nu)
-    lambda <- (sigma_hat^2 * qchi) / nu
+    lambda <- qchi / nu
 
     # Center and standardize the outcome
     y <- (y - y_mean) / sigma_hat
@@ -609,7 +650,7 @@ ShrinkageTrees <- function(y = NULL,
       a_dirichletSEXP = a_dirichlet,
       b_dirichletSEXP = b_dirichlet,
       rho_dirichletSEXP = rho_dirichlet,
-      sigmaSEXP = sigma_hat,
+      sigmaSEXP = 1,   # sigma_hat on the standardized scale
       sigma_knownSEXP = sigma_known,
       omegaSEXP = 1,
       param1SEXP = local_hp,
@@ -620,13 +661,9 @@ ShrinkageTrees <- function(y = NULL,
       verboseSEXP = verbose
     )
 
-    # Back-transform predictions to the original scale. Survival predictions
-    # are exponentiated when timescale = "time".
-    if (survival && timescale == "time") {
-      back_transform <- function(x) exp(x * sigma_hat + y_mean)
-    } else {
-      back_transform <- function(x) x * sigma_hat + y_mean
-    }
+    # Back to the scale of the outcome: log time for survival outcomes,
+    # whatever the timescale of the input
+    back_transform <- function(x) x * sigma_hat + y_mean
 
     fit$train_predictions <- back_transform(fit$train_predictions)
     fit$test_predictions  <- back_transform(fit$test_predictions)
@@ -636,9 +673,12 @@ ShrinkageTrees <- function(y = NULL,
     }
   }
 
-  # remove burn-in of sigma
+  # Remove burn-in of sigma and put it on the scale of the outcome. Select the
+  # kept draws: a negative index would drop every draw when N_burn = 0.
   if (!sigma_known) {
-    fit$sigma <- fit$sigma[-seq_len(N_burn)]
+    fit$sigma <- fit$sigma[N_burn + seq_len(N_post)] * sigma_hat
+  } else if (outcome_type != "binary") {
+    fit$sigma <- sigma_hat   # the value the user gave
   }
 
   obj <- NewShrinkageTrees(

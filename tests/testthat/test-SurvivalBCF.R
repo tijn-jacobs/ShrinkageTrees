@@ -91,3 +91,34 @@ test_that("SurvivalBCF works for right-censored survival outcome", {
   
   expect_equal(fit$train_predictions, fit2$train_predictions)
 })
+
+
+test_that("the prior SD of the treatment forest follows the SD of the log times", {
+  set.seed(31)
+  n <- 40
+  X <- matrix(rnorm(n * 2), ncol = 2)
+  treatment <- rep(0:1, n / 2)
+  log_time <- 0.5 * X[, 1] + rnorm(n)
+  status <- rep(c(1, 1, 1, 0), n / 4)
+
+  fit_bcf <- function(fun, log_time) {
+    fun(time = log_time, status = status, X_train = X, treatment = treatment,
+        timescale = "log", number_of_trees_control = 5,
+        number_of_trees_treat = 4, N_post = 10, N_burn = 5, verbose = FALSE)
+  }
+
+  for (fun in list(SurvivalBCF, SurvivalShrinkageBCF)) {
+    fit   <- fit_bcf(fun, log_time)
+    fit_3 <- fit_bcf(fun, 3 * log_time)
+
+    # The sampler works in units of sigma_hat. There the SD of one step height
+    # is 1 / (0.674 * sqrt(trees)), whatever the data
+    expect_equal(fit$args$treat$param1, 1 / (0.674 * sqrt(4)))
+    expect_equal(fit_3$args$treat$param1, 1 / (0.674 * sqrt(4)))
+
+    # So on the log-time scale the prior SD of the treatment effect is
+    # sigma_hat / 0.674, and it triples with the log times
+    expect_equal(fit_3$preprocess$sigma_hat, 3 * fit$preprocess$sigma_hat,
+                 tolerance = 1e-3)
+  }
+})

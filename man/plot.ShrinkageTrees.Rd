@@ -40,7 +40,8 @@ or sigma-only uncertainty otherwise.
 \strong{Individual curves} (\code{obs = c(1, 5, ...)}):
 one curve per selected training observation with its own credible band.
 Set \code{km = TRUE} to overlay the Kaplan--Meier estimate as a
-non-parametric reference (population-averaged plot only).}
+non-parametric reference (population-averaged plot only). For
+interval-censored outcomes this is the Turnbull estimate.}
 }}
 
 \item{n_vi}{Integer; number of top variables to display when

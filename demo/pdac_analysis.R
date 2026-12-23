@@ -54,14 +54,8 @@ legend("topright",
        fill = c(col_control, col_treated)
 )
 
-# Placeholder for your analysis
-cat("\nAnalysis section TBD\n")
-
 # Adjust prognostic covariates
 extended_covariates <- cbind(propensity, covariates)
-
-# Define X_test
-X_test <- covariates
 
 # Transform the outcome
 time <- log(time)
@@ -91,7 +85,7 @@ fit <- CausalShrinkageForest(
 # Evaluate C-index if survival package is available
 if (requireNamespace("survival", quietly = TRUE)) {
   predicted_survtime <- fit$train_predictions
-  cindex_result <- survival::concordance(Surv(time = time, event = status) ~ predicted_survtime)
+  cindex_result <- survival::concordance(survival::Surv(time = time, event = status) ~ predicted_survtime)
   c_index <- cindex_result$concordance
   cat("C-index:", c_index, "\n")
 } else {

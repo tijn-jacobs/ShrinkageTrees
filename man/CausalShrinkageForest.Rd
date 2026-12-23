@@ -94,7 +94,8 @@ Default is \code{"continuous"}.}
 \item{timescale}{For survival outcomes: either \code{"time"} (original scale, log-transformed
 internally) or \code{"log"} (already log-transformed). Default is \code{"time"}.
 Used when \code{outcome_type} is \code{"right-censored"} or
-\code{"interval-censored"}.}
+\code{"interval-censored"}. This only describes the input: all results are on
+the log-time scale.}
 
 \item{number_of_trees_control}{Number of trees in the control forest. Default is 200.}
 
@@ -116,10 +117,20 @@ individual step heights (control forest).
 
 For \code{prior_type_control = "horseshoe"} this may be left \code{NULL}, in
 which case it defaults to \code{k / sqrt(number_of_trees_control)} with
-\code{k = 1.5}. Values between 1 and 2 worked well across a range of
-simulated settings: \code{k} near 1 shrinks more aggressively, \code{k}
-near 2 is more conservative. \code{k} is also a natural target for
-cross-validation; see the "Choosing k" section of the package vignette.}
+\code{k = 1} (1.5 before version 2.2.0). We recommend values of \code{k}
+between 0.5 and 1.5: smaller values shrink more, larger values less.
+\code{k} is also a natural target for cross-validation; see the "Choosing
+k" section of the package vignette.
+
+For the other priors the unit differs. For \code{"standard"} and
+\code{"dirichlet"} it is the prior standard deviation of one step height on
+the standardized scale: the scale of the outcome divided by its estimated
+standard deviation, on which the sampler works. This differs from
+\code{\link{ShrinkageTrees}}, where it is in the unit of the outcome. For
+\code{"standard-halfcauchy"} and \code{"dirichlet-halfcauchy"} it is the
+scale of the half-Cauchy prior on the standard deviation of the whole
+forest, in the unit of the outcome. If left \code{NULL} for these two
+priors, the scale is 2 on the standardized scale.}
 
 \item{local_hp_treat}{Local hyperparameter for the treatment forest. Same
 default, using \code{number_of_trees_treat}.}
@@ -172,7 +183,14 @@ number of covariates in the treatment forest if not specified.}
 \code{"standard"} and \code{"dirichlet"}.}
 
 \item{p_prune}{Probability of proposing a prune move. Default is 0.5. These are fixed at 0.5 for prior_type
-\code{"standard"} and \code{"dirichlet"}.}
+\code{"standard"} and \code{"dirichlet"}.
+
+\code{p_grow} and \code{p_prune} must be positive and sum to at most 1. The
+remainder is the probability of a change move. With the defaults a
+horseshoe or half-Cauchy forest therefore gets no change moves.
+\code{\link{CausalHorseForest}} uses 0.4 for both, which leaves 0.2 for
+change moves; pass \code{p_grow = 0.4, p_prune = 0.4} to fit the same model
+here.}
 
 \item{nu}{Degrees of freedom for the error variance prior. Default is 3.}
 
@@ -205,8 +223,10 @@ parameterisation-invariant model (Hahn et al., 2020, Section 5.2).}
 \code{treatment_coding = "adaptive"}.}
 
 \item{propensity_test}{Optional numeric vector of propensity scores for
-test observations. Only used when \code{treatment_coding = "adaptive"}.
-Defaults to \code{0.5} for all test observations if not provided.}
+test observations, one value per test row. Only used when
+\code{treatment_coding = "adaptive"}. If it is not provided, \code{0.5} is
+used for every test row, with a warning: \code{test_predictions} then
+assumes a propensity score of 0.5.}
 
 \item{n_chains}{Number of independent MCMC chains to run. Default is
 \code{1} (standard single-chain behaviour). When \code{n_chains > 1} the
@@ -214,7 +234,9 @@ chains are run in parallel via \code{parallel::mclapply} and their
 posterior samples are pooled into a single \code{CausalShrinkageForest}
 object, so all existing \code{print} and \code{summary} methods work
 without modification. On Windows, \code{mclapply} falls back to
-sequential execution.}
+sequential execution. Each chain has its own random number stream, derived
+from the current seed, so \code{set.seed()} makes the fit reproducible for
+any number of cores.}
 
 \item{verbose}{Logical; whether to print verbose output. Default is \code{TRUE}.}
 }
@@ -227,7 +249,8 @@ An S3 object of class \code{"CausalShrinkageForest"} containing:
 \item{test_predictions_control}{Estimated control outcomes on test data.}
 \item{train_predictions_treat}{Estimated treatment effects on training data.}
 \item{test_predictions_treat}{Estimated treatment effects on test data.}
-\item{sigma}{Vector of posterior samples for the error standard deviation.}
+\item{sigma}{Vector of posterior samples for the error standard deviation,
+on the scale of the outcome (log time for survival outcomes).}
 \item{acceptance_ratio_control}{Average acceptance ratio in control forest.}
 \item{acceptance_ratio_treat}{Average acceptance ratio in treatment forest.}
 \item{train_predictions_sample_control}{Matrix of posterior samples for control predictions
@@ -238,6 +261,10 @@ An S3 object of class \code{"CausalShrinkageForest"} containing:
 (if \code{store_posterior_sample = TRUE}).}
 \item{test_predictions_sample_treat}{Matrix of posterior samples for treatment effects
 (if \code{store_posterior_sample = TRUE}).}
+\item{global_parameters_control, global_parameters_treat}{Posterior draws
+of the standard deviation of a step height, on the scale of the outcome.
+Only for the \code{"standard-halfcauchy"} and
+\code{"dirichlet-halfcauchy"} priors.}
 }
 }
 \description{
@@ -271,6 +298,12 @@ Linero (2018), in which splitting probabilities follow a Dirichlet prior
 whose concentration is controlled by a Beta sparsity parameter
 (\code{a_dirichlet}, \code{b_dirichlet}) and an expected sparsity level
 \code{rho_dirichlet}.
+
+For survival outcomes, the outcome is centred and scaled with a censored
+normal fit. This fit uses \code{survival::survreg()} if the \pkg{survival}
+package is installed, and \code{stats::optim()} otherwise. The two agree to
+about six digits. A fit is therefore not identical draw by draw on machines
+with and without \pkg{survival}.
 }
 \examples{
 # Example: Continuous outcome, homogeneous treatment effect, two priors

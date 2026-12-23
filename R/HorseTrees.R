@@ -10,6 +10,7 @@
 #' For binary outcomes, the function uses a probit link formulation.
 #' For right-censored outcomes (survival data), the function can handle
 #' follow-up times either on the original time scale or log-transformed.
+#' Results for survival outcomes are always on the log-time scale.
 #' For interval-censored outcomes, provide \code{left_time} and
 #' \code{right_time} instead of \code{y} and \code{status}; the event
 #' indicators are derived internally following the
@@ -72,10 +73,10 @@
 #'                    store_posterior_sample = TRUE,
 #'                    verbose = TRUE)
 #'
-#' plot(fit4$sigma, type = "l", ylab = expression(sigma),
+#' plot(fit5$sigma, type = "l", ylab = expression(sigma),
 #'      xlab = "Iteration", main = "Sigma traceplot")
 #'
-#' hist(fit4$train_predictions_sample[, 1],
+#' hist(fit5$train_predictions_sample[, 1],
 #'      main = "Posterior distribution of prediction outcome individual 1",
 #'      xlab = "Prediction", breaks = 20)
 #' }
@@ -105,7 +106,8 @@
 #' @param timescale Indicates the scale of follow-up times. Options are 
 #' `"time"` (nonnegative follow-up times, will be log-transformed internally) 
 #'   or `"log"` (already log-transformed). Only used when 
-#'   `outcome_type = "right-censored"` or `"interval-censored"`.
+#'   `outcome_type = "right-censored"` or `"interval-censored"`. This only
+#'   describes the input: all results are on the log-time scale.
 #' @param number_of_trees Number of trees in the ensemble. Default is 200.
 #' @param k Horseshoe scale hyperparameter. Default is 1.0. Controls the
 #' overall level of shrinkage by setting the scale of both the local and the
@@ -113,17 +115,19 @@
 #' \eqn{\alpha_{\mathrm{local}} = \alpha_{\mathrm{global}} =
 #' k / \sqrt{\mathrm{number\_of\_trees}}}.
 #'
-#' \strong{Choosing k.} Values between roughly 0.5 and 1.5 worked well across a
-#' wide range of simulated settings. Within that range:
+#' \strong{Choosing k.} We recommend values between 0.5 and 1.5, for both
+#' the prediction and the causal models. The default \code{k = 1} performed
+#' well for both in a sensitivity analysis over simulated settings. Within that
+#' range:
 #' \itemize{
-#'   \item \strong{smaller k shrinks more aggressively} -- tighter credible
-#'     intervals, more leaves pulled to zero. Prefer it when the signal is
-#'     sparse, the dimension is high, or the sample is small.
-#'   \item \strong{larger k is more conservative} -- wider intervals, more
-#'     freedom for individual leaves. Prefer it when the function is complex
-#'     or the signal is strong.
+#'   \item \strong{smaller k shrinks more} -- narrower credible intervals,
+#'     which may under-cover. For prediction, \code{k = 0.5} gave a coverage
+#'     of about 0.80 for nominal 0.95 intervals.
+#'   \item \strong{larger k shrinks less} -- wider intervals and less
+#'     accurate estimates. A strong signal, or fewer trees than the default,
+#'     can call for a somewhat larger value.
 #' }
-#' The default sits in the middle. If you would rather select it from the data,
+#' If you would rather select it from the data,
 #' \code{k} is a natural target for cross-validation; see the "Choosing k"
 #' section of the package vignette.
 #'
@@ -154,16 +158,27 @@
 #'   posterior samples are pooled into a single \code{ShrinkageTrees} object,
 #'   so all existing \code{print}, \code{summary}, and \code{predict} methods
 #'   work without modification. On Windows, \code{mclapply} falls back to
-#'   sequential execution.
+#'   sequential execution. Each chain has its own random number stream, derived
+#'   from the current seed, so \code{set.seed()} makes the fit reproducible for
+#'   any number of cores.
 #' @param verbose Logical; whether to print verbose output. Default is TRUE.
+#'
+#' @details
+#' For survival outcomes, the outcome is centred and scaled with a censored
+#' normal fit. This fit uses \code{survival::survreg()} if the \pkg{survival}
+#' package is installed, and \code{stats::optim()} otherwise. The two agree to
+#' about six digits. A fit is therefore not identical draw by draw on machines
+#' with and without \pkg{survival}.
 #'
 #' @return An S3 object of class \code{"ShrinkageTrees"} with the following elements:
 #' \describe{
 #'   \item{train_predictions}{Vector of posterior mean predictions on the 
-#'   training data.}
+#'   training data. For binary outcomes these are on the probit scale;
+#'   see \code{train_probabilities} for the probabilities.}
 #'   \item{test_predictions}{Vector of posterior mean predictions on the test 
 #'   data (or on mean covariate vector if `X_test` not provided).}
-#'   \item{sigma}{Vector of posterior samples of the error variance.}
+#'   \item{sigma}{Vector of posterior samples of the error standard deviation,
+#'   on the scale of the outcome (log time for survival outcomes).}
 #'   \item{acceptance_ratio}{Average acceptance ratio across trees during 
 #'   sampling.}
 #'   \item{train_predictions_sample}{Matrix of posterior samples of training 

@@ -7,6 +7,12 @@ test_that("calibrated horseshoe defaults are consistent across wrappers", {
   expect_equal(formals(CausalHorseForest)$k, ShrinkageTrees:::HORSESHOE_K_CAUSAL)
 })
 
+test_that("the default k is 1 for the prediction and the causal models", {
+  # Chosen by the sensitivity analysis for k in version 2.2.0
+  expect_equal(ShrinkageTrees:::HORSESHOE_K_SINGLE, 1)
+  expect_equal(ShrinkageTrees:::HORSESHOE_K_CAUSAL, 1)
+})
+
 test_that("horseshoe scales default rather than erroring", {
   set.seed(1)
   n <- 40; p <- 5

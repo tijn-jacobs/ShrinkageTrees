@@ -390,7 +390,7 @@ void Tree::GrowChildren(Tree* leaf, size_t _split_var, size_t _cut_val,
   left->leaf_index_  = std::numeric_limits<size_t>::max();
   right->leaf_index_ = std::numeric_limits<size_t>::max();
 
-  // This node (the passed-in leaf) becomes internal: “unset” its index too
+  // This node (the passed-in leaf) becomes internal: unset its index too
   leaf->leaf_index_  = std::numeric_limits<size_t>::max();  // <- was: leaf_index_
 
 }
@@ -481,20 +481,6 @@ bool Tree::KillChildren(size_t node_ID, Parameters parameters) {
 // Recursive function to find the cut value for the given `split_var`.
 // If the parent node uses the same split variable, return its cut value.
 // Otherwise, continue the search up the tree.
-/*
-size_t Tree::FindSameCut(size_t split_var) const {
-  // Get the parent node of the current node
-  Tree* parent_node = this->GetParent();
-  
-  // If parent uses the same split variable, return its cut value
-  if (parent_node->GetSplitVar() == split_var) {
-    return parent_node->GetCutVal();
-  }
-  
-  // Otherwise, recursively search up the tree
-  return parent_node->FindSameCut(split_var);
-}
-*/
 size_t Tree::FindSameCut(size_t split_var) const {
     // Get the parent node of the current node
   Tree* parent_node = this->GetParent();

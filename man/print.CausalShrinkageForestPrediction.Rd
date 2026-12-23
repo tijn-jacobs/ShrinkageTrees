@@ -22,7 +22,7 @@ Invisibly returns \code{x}.
 Displays a formatted table of posterior mean predictions and credible
 interval bounds for the first \code{n_head} observations, with separate
 sections for the prognostic function \eqn{\mu(X)}, the CATE \eqn{\tau(X)},
-and the total outcome \eqn{\mu(X) + \tau(X)}.
+and the expected outcome under treatment.
 }
 \seealso{
 \code{\link{predict.CausalShrinkageForest}},

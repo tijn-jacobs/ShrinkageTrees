@@ -16,7 +16,11 @@ the posterior of the \emph{population} ATE (PATE), with a credible
 interval that accounts for uncertainty in the covariate distribution. If
 \code{FALSE}, equal \eqn{1/n} weights are used, giving the mixed ATE
 (MATE), which conditions on the observed covariates. Ignored when
-posterior samples are not stored.}
+posterior samples are not stored.
+
+The weights are random. With \code{TRUE} two calls give slightly
+different intervals, and the call advances the random number generator.
+Call \code{set.seed()} first for a reproducible summary.}
 
 \item{...}{Currently unused.}
 }
@@ -25,7 +29,8 @@ A \code{summary.CausalShrinkageForest} object with elements:
 \describe{
 \item{call}{The original model call.}
 \item{outcome_type}{Outcome type.}
-\item{timescale}{Timescale for survival outcomes.}
+\item{timescale}{Scale of the survival times the model was fitted to. It
+does not affect the summaries, which are on the log-time scale.}
 \item{prior}{Prior specification for control and treatment forests.}
 \item{mcmc}{MCMC settings.}
 \item{data_info}{Training and test data dimensions.}
@@ -38,9 +43,10 @@ requires \code{store_posterior_sample = TRUE}) and
 \item{sigma}{Named vector with posterior mean, SD, and 95 percent
 credible interval of sigma (if estimated).}
 \item{variable_importance_control}{Variable importance for the control
-forest (if available).}
-\item{variable_importance_treat}{Variable importance for the treatment
-forest (if available).}
+forest (if available), as in \code{\link{summary.ShrinkageTrees}}.
+The names are the column names of \code{X_train_control}.}
+\item{variable_importance_treat}{The same for the treatment forest, with
+the column names of \code{X_train_treat}.}
 \item{acceptance_ratios}{List with acceptance ratios for each forest.}
 }
 }

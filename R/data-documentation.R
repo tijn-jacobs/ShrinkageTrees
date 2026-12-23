@@ -50,10 +50,11 @@
 #' Gene expression and clinical covariates for ovarian cancer patients from
 #' The Cancer Genome Atlas (TCGA-OV), combined with semi-synthetic
 #' survival outcomes and treatment assignment. Real covariates (age,
-#' FIGO stage, tumor grade, gene expression) are retained; survival
-#' times, event indicator, and treatment assignment are simulated from a
-#' known data-generating process so that the true treatment effect is
-#' available for validation (see \code{\link{ovarian_truth}}).
+#' FIGO stage, tumor grade, gene expression) are retained. Year of diagnosis
+#' is simulated, not real. Survival times, event indicator and treatment
+#' assignment are simulated from a known data-generating process, so that the
+#' true treatment effect is available for validation (see
+#' \code{\link{ovarian_truth}}).
 #'
 #' @format A data frame with 357 rows (patients) and 1004 columns:
 #' \itemize{
@@ -61,18 +62,20 @@
 #'   \item \strong{OS_event}: Integer. Event indicator (simulated).
 #'     1 = event observed, 0 = right-censored.
 #'   \item \strong{treatment}: Integer. Simulated treatment assignment.
-#'     1 = carboplatin, 0 = cisplatin. Driven primarily by
-#'     \code{year_of_diagnosis}, a confounder
-#'     (cisplatin era pre-~2000, carboplatin after).
-#'   \item \strong{age}: Integer. Age at initial pathologic diagnosis in years.
+#'     1 = carboplatin, 0 = cisplatin. Driven by \code{year_of_diagnosis}
+#'     and \code{age}, which are both confounders: carboplatin is more likely
+#'     for a later diagnosis and less likely for an older patient.
+#'   \item \strong{age}: Numeric. Age at initial pathologic diagnosis in whole
+#'     years.
 #'   \item \strong{figo_stage}: Integer. FIGO stage coded as 2 = Stage II,
 #'     3 = Stage III, 4 = Stage IV.
 #'   \item \strong{tumor_grade}: Integer. Histologic tumor grade coded as
 #'     2 = G2, 3 = G3, 4 = G4. Rows with GX (unknown grade) were
 #'     excluded.
-#'   \item \strong{year_of_diagnosis}: Integer. Year of initial pathologic diagnosis
-#'     (approx. 1992--2013). A confounder in the DGP: it drives treatment
-#'     assignment and also has a direct prognostic effect.
+#'   \item \strong{year_of_diagnosis}: Numeric. Simulated year of diagnosis,
+#'     1992--2013; not the real year. It was generated from age and random
+#'     noise. A confounder in the data-generating process: it affects the
+#'     treatment assignment and also has a direct prognostic effect.
 #'   \item \strong{ENSG...}: Numeric. Log2(TPM + 1) normalised gene expression
 #'     levels for 997 Ensembl genes (columns named by versioned Ensembl
 #'     gene IDs, e.g. \code{ENSG00000270372.1}). Genes were selected as
@@ -104,9 +107,9 @@
 #' were normalised to TPM and log2-transformed as log2(TPM + 1). Genes with
 #' median TPM <= 1 across all samples were removed prior to MAD filtering.
 #' Clinical data were obtained from the BCR Biotab clinical supplement.
-#' Treatment assignment was derived from the drug table
+#' In the original data, treatment was derived from the drug table
 #' (\code{clinical_drug_ov}), restricted to adjuvant (first-line) treatment
-#' records. Samples were matched between expression and clinical data using
+#' records. The shipped \code{treatment} is simulated instead. Samples were matched between expression and clinical data using
 #' the 12-character TCGA patient barcode.
 #'
 #' @source \url{https://portal.gdc.cancer.gov/projects/TCGA-OV}
@@ -123,7 +126,7 @@
 #' @examples
 #' data(ovarian)
 #'
-#' # Dimensions: patients x (6 clinical + 2000 gene columns)
+#' # 357 patients; 7 non-gene columns and 997 genes
 #' dim(ovarian)
 #'
 #' # Survival outcome
@@ -134,7 +137,8 @@
 #'   library(survival)
 #'   fit <- survfit(Surv(OS_time, OS_event) ~ treatment, data = ovarian)
 #'   plot(fit, col = c("blue", "red"), xlab = "Time (days)", ylab = "Survival")
-#'   legend("topright", c("Carboplatin", "Cisplatin"), col = c("blue", "red"), lty = 1)
+#'   legend("topright", c("Cisplatin (0)", "Carboplatin (1)"),
+#'          col = c("blue", "red"), lty = 1)
 #' }
 "ovarian"
 
@@ -174,10 +178,30 @@
 #' @details
 #' The data-generating process is
 #' \deqn{\log T = \mu(x) + A\,\tau(x) + \sigma W,}
-#' with \eqn{W} standard normal. The residual scale \eqn{\sigma} is stored as
-#' the attribute \code{"sigma"}, and the indices of the covariates that enter
-#' \eqn{\mu} and \eqn{\tau} as \code{"active_prog"} and \code{"active_tau"}.
-#' Attributes are dropped by row subsetting, so read them before subsetting.
+#' with \eqn{W} standard normal, \eqn{T} in months and \eqn{\sigma = 0.5}.
+#' Below, \code{age} and \code{year} (year of diagnosis) are standardised, and
+#' \code{step(x)} is 0.5 above the median of \code{x} and -0.5 otherwise.
+#' \itemize{
+#'   \item Propensity: \code{plogis(-0.2 + 1.0 * year - 0.6 * age)}.
+#'   \item Prognostic function: \code{mu = 3.8 + 0.22 * year - 0.15 * age +
+#'     0.50 * step(g1) - 0.35 * step(g2)}.
+#'   \item Treatment effect: \code{tau = -0.8 * step(g3)}, shifted so that its
+#'     mean is -0.30. It has two values: -0.701 for the 178 patients with
+#'     \code{g3} above its median, and 0.099 for the other 179.
+#'   \item Censoring: exponential, independent of everything else, 38\%
+#'     expected.
+#' }
+#' The genes are \code{g1 = ENSG00000270372.1}, \code{g2 = ENSG00000211896.7}
+#' and \code{g3 = ENSG00000130600.19}. Age and year of diagnosis are both
+#' confounders; neither modifies the effect. \eqn{f} explains 44\% of the
+#' variance of \eqn{\log T}.
+#'
+#' The residual scale \eqn{\sigma} is stored as the attribute \code{"sigma"},
+#' and the names of the covariates that enter \eqn{\mu} and \eqn{\tau} as
+#' \code{"active_prog"} and \code{"active_tau"}. Before version 2.2.0 these two
+#' held column indices. Attributes are dropped by row subsetting, so read them
+#' before subsetting. The generating script is
+#' \code{examples/semi-synthesise-ovarian.R} in the source repository.
 #'
 #' \code{f} is the target for a model that uses treatment as a covariate. A
 #' model fitted without it estimates \eqn{\mu(x) + e(x)\,\tau(x)} instead, by

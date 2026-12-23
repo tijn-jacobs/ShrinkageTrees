@@ -420,5 +420,19 @@ test_that("variable importance is defined when a draw has no splits", {
 
   # A forest that never splits gives importance 0, not NaN
   none <- matrix(0, nrow = 4, ncol = 1, dimnames = list(NULL, "g"))
-  expect_equal(.vi_from_counts(none), c(g = 0))
+  expect_equal(.vi_from_counts(none), c(g = 0), ignore_attr = TRUE)
+})
+
+test_that("inclusion probabilities are the share of draws with a split", {
+  counts <- rbind(c(3, 0, 1), c(2, 0, 0), c(4, 1, 0), c(1, 0, 0))
+  colnames(counts) <- c("a", "b", "c")
+
+  vi <- .vi_inclusion(counts)
+
+  expect_equal(vi[["a"]], 1)
+  expect_equal(vi[["b"]], 0.25)
+  expect_equal(vi[["c"]], 0.25)
+  expect_identical(attr(vi, "measure"), "inclusion probability")
+  # Unlike split probabilities, they need not sum to 1
+  expect_equal(sum(vi), 1.5)
 })

@@ -11,18 +11,20 @@ A data frame with 357 rows (patients) and 1004 columns:
 \item \strong{OS_event}: Integer. Event indicator (simulated).
 1 = event observed, 0 = right-censored.
 \item \strong{treatment}: Integer. Simulated treatment assignment.
-1 = carboplatin, 0 = cisplatin. Driven primarily by
-\code{year_of_diagnosis}, a confounder
-(cisplatin era pre-~2000, carboplatin after).
-\item \strong{age}: Integer. Age at initial pathologic diagnosis in years.
+1 = carboplatin, 0 = cisplatin. Driven by \code{year_of_diagnosis}
+and \code{age}, which are both confounders: carboplatin is more likely
+for a later diagnosis and less likely for an older patient.
+\item \strong{age}: Numeric. Age at initial pathologic diagnosis in whole
+years.
 \item \strong{figo_stage}: Integer. FIGO stage coded as 2 = Stage II,
 3 = Stage III, 4 = Stage IV.
 \item \strong{tumor_grade}: Integer. Histologic tumor grade coded as
 2 = G2, 3 = G3, 4 = G4. Rows with GX (unknown grade) were
 excluded.
-\item \strong{year_of_diagnosis}: Integer. Year of initial pathologic diagnosis
-(approx. 1992--2013). A confounder in the DGP: it drives treatment
-assignment and also has a direct prognostic effect.
+\item \strong{year_of_diagnosis}: Numeric. Simulated year of diagnosis,
+1992--2013; not the real year. It was generated from age and random
+noise. A confounder in the data-generating process: it affects the
+treatment assignment and also has a direct prognostic effect.
 \item \strong{ENSG...}: Numeric. Log2(TPM + 1) normalised gene expression
 levels for 997 Ensembl genes (columns named by versioned Ensembl
 gene IDs, e.g. \code{ENSG00000270372.1}). Genes were selected as
@@ -40,10 +42,11 @@ ovarian
 Gene expression and clinical covariates for ovarian cancer patients from
 The Cancer Genome Atlas (TCGA-OV), combined with semi-synthetic
 survival outcomes and treatment assignment. Real covariates (age,
-FIGO stage, tumor grade, gene expression) are retained; survival
-times, event indicator, and treatment assignment are simulated from a
-known data-generating process so that the true treatment effect is
-available for validation (see \code{\link{ovarian_truth}}).
+FIGO stage, tumor grade, gene expression) are retained. Year of diagnosis
+is simulated, not real. Survival times, event indicator and treatment
+assignment are simulated from a known data-generating process, so that the
+true treatment effect is available for validation (see
+\code{\link{ovarian_truth}}).
 }
 \details{
 Every column except \code{OS_time}, \code{OS_event} and \code{treatment} is
@@ -68,15 +71,15 @@ RNA-seq data were downloaded from the GDC portal using the
 were normalised to TPM and log2-transformed as log2(TPM + 1). Genes with
 median TPM <= 1 across all samples were removed prior to MAD filtering.
 Clinical data were obtained from the BCR Biotab clinical supplement.
-Treatment assignment was derived from the drug table
+In the original data, treatment was derived from the drug table
 (\code{clinical_drug_ov}), restricted to adjuvant (first-line) treatment
-records. Samples were matched between expression and clinical data using
+records. The shipped \code{treatment} is simulated instead. Samples were matched between expression and clinical data using
 the 12-character TCGA patient barcode.
 }
 \examples{
 data(ovarian)
 
-# Dimensions: patients x (6 clinical + 2000 gene columns)
+# 357 patients; 7 non-gene columns and 997 genes
 dim(ovarian)
 
 # Survival outcome
@@ -87,7 +90,8 @@ if (requireNamespace("survival", quietly = TRUE)) {
   library(survival)
   fit <- survfit(Surv(OS_time, OS_event) ~ treatment, data = ovarian)
   plot(fit, col = c("blue", "red"), xlab = "Time (days)", ylab = "Survival")
-  legend("topright", c("Carboplatin", "Cisplatin"), col = c("blue", "red"), lty = 1)
+  legend("topright", c("Cisplatin (0)", "Carboplatin (1)"),
+         col = c("blue", "red"), lty = 1)
 }
 }
 \references{

@@ -279,10 +279,6 @@ test_that("HorseTrees for interval-censored survival outcome", {
   expect_length(fit$train_predictions, n)
   expect_length(fit$sigma, 10)
 
-  # Predictions should be positive (back-transformed survival times)
-  expect_true(all(fit$train_predictions > 0))
-  expect_true(all(fit$test_predictions > 0))
-
   # Numerical checks
   expect_false(any(is.na(fit$train_predictions)))
   expect_false(any(is.nan(fit$train_predictions)))
@@ -369,7 +365,6 @@ test_that("HorseTrees interval-censored predict on new data works", {
   X_new <- matrix(rnorm(20 * p), ncol = p)
   pred <- predict(fit, newdata = X_new)
 
-  expect_true(all(pred$mean > 0))
   expect_true(all(is.finite(pred$mean)))
   expect_length(pred$mean, 20)
   expect_no_error(capture.output(print(pred)))

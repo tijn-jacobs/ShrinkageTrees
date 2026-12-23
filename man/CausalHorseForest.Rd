@@ -18,7 +18,7 @@ CausalHorseForest(
   outcome_type = "continuous",
   timescale = "time",
   number_of_trees = 200,
-  k = 1.5,
+  k = 1,
   power = 2,
   base = 0.95,
   p_grow = 0.4,
@@ -83,38 +83,33 @@ Default is \code{"continuous"}.}
 \item{timescale}{For survival outcomes: either \code{"time"} (original time
 scale, log-transformed internally) or \code{"log"} (already log-transformed).
 Used when \code{outcome_type} is \code{"right-censored"} or
-\code{"interval-censored"}.}
+\code{"interval-censored"}. This only describes the input: all results are on
+the log-time scale.}
 
 \item{number_of_trees}{Number of trees in each forest. Default is 200.}
 
-\item{k}{Horseshoe prior scale hyperparameter. Default is 1.5. Controls
+\item{k}{Horseshoe prior scale hyperparameter. Default is 1. Controls
 global-local shrinkage on the step heights of both forests, parameterized as
 \eqn{\alpha_{\mathrm{local}} = \alpha_{\mathrm{global}} =
 k / \sqrt{\mathrm{number\_of\_trees}}}.
 
-\strong{Choosing k.} Values between 1 and 2 worked well across a range of
-simulated settings, and the default of 1.5 sits in the middle. Within that
-range:
+\strong{Choosing k.} We recommend values between 0.5 and 1.5, as for
+\code{\link{HorseTrees}}. The default \code{k = 1} performed well for the
+treatment effects in a sensitivity analysis over simulated settings. Within
+that range:
 \itemize{
-\item \strong{k near 1 shrinks more aggressively} -- tighter intervals on
-\eqn{\tau(x)}, and treatment-effect heterogeneity pulled harder towards
-a constant. Preferable when the effect is close to homogeneous, when
-censoring is heavy, or when the sample is small.
-\item \strong{k near 2 is more conservative} -- wider intervals and more
-freedom for \eqn{\tau(x)} to vary. Preferable when the effect is
-genuinely heterogeneous and the sample supports estimating it.
+\item \strong{smaller k shrinks more} -- narrower intervals on
+\eqn{\tau(x)}, and heterogeneity pulled harder towards a constant
+effect. The intervals may under-cover.
+\item \strong{larger k shrinks less} -- wider intervals and more
+freedom for \eqn{\tau(x)} to vary, but less accurate estimates of the
+individual effects.
 }
 If you would rather select it from the data, \code{k} is a natural target
 for cross-validation; see the "Choosing k" section of the package vignette.
 
-The useful range is higher here than for the single-forest models
-(\code{\link{HorseTrees}}, \code{\link{ShrinkageTrees}}, roughly 0.5 to 1.5)
-because the treatment forest enters as \eqn{b\,\tau(x)} with
-\eqn{b = \pm 1/2}, halving its contribution to the response. Measured on the
-scale of that contribution the two recommendations nearly coincide.
-
-\strong{Changed in version 2.1.0.} The default was 0.1 in earlier releases.
-See \code{NEWS.md}.}
+\strong{Changed in version 2.2.0.} The default was 1.5 in versions 2.1.0 to
+2.1.2, and 0.1 before. See \code{NEWS.md}.}
 
 \item{power}{Power parameter for tree structure prior. Default is 2.0.}
 
@@ -157,8 +152,10 @@ parameterisation-invariant model (Hahn et al., 2020, Section 5.2).}
 \code{treatment_coding = "adaptive"}.}
 
 \item{propensity_test}{Optional numeric vector of propensity scores for
-test observations. Only used when \code{treatment_coding = "adaptive"}.
-Defaults to \code{0.5} for all test observations if not provided.}
+test observations, one value per test row. Only used when
+\code{treatment_coding = "adaptive"}. If it is not provided, \code{0.5} is
+used for every test row, with a warning: \code{test_predictions} then
+assumes a propensity score of 0.5.}
 
 \item{n_chains}{Number of independent MCMC chains to run. Default is
 \code{1} (standard single-chain behaviour). When \code{n_chains > 1} the
@@ -166,7 +163,9 @@ chains are run in parallel via \code{parallel::mclapply} and their
 posterior samples are pooled into a single \code{CausalShrinkageForest}
 object, so all existing \code{print} and \code{summary} methods work
 without modification. On Windows, \code{mclapply} falls back to
-sequential execution.}
+sequential execution. Each chain has its own random number stream, derived
+from the current seed, so \code{set.seed()} makes the fit reproducible for
+any number of cores.}
 
 \item{verbose}{Logical; whether to print verbose output during sampling.
 Default is \code{TRUE}.}
@@ -184,7 +183,8 @@ data.}
 \item{train_predictions_treat}{Estimated treatment effects on training
 data.}
 \item{test_predictions_treat}{Estimated treatment effects on test data.}
-\item{sigma}{Vector of posterior samples for the error standard deviation.}
+\item{sigma}{Vector of posterior samples for the error standard deviation,
+on the scale of the outcome (log time for survival outcomes).}
 \item{acceptance_ratio_control}{Average acceptance ratio in control
 forest.}
 \item{acceptance_ratio_treat}{Average acceptance ratio in treatment
@@ -217,6 +217,12 @@ outcomes. For interval-censored data, provide \code{left_time} and
 \code{right_time} instead of \code{y} and \code{status}; the event
 indicators are derived internally following the
 \code{survival::Surv(type = "interval2")} convention.
+
+For survival outcomes, the outcome is centred and scaled with a censored
+normal fit. This fit uses \code{survival::survreg()} if the \pkg{survival}
+package is installed, and \code{stats::optim()} otherwise. The two agree to
+about six digits. A fit is therefore not identical draw by draw on machines
+with and without \pkg{survival}.
 }
 \examples{
 # Example: Continuous outcome and homogeneous treatment effect
@@ -290,7 +296,6 @@ fit_surv <- CausalHorseForest(
   outcome_type = "right-censored",
   timescale = "log",
   number_of_trees = 200,
-  k = 1.5,
   N_post = 1000,
   N_burn = 1000,
   store_posterior_sample = TRUE
@@ -332,7 +337,7 @@ abline(v = 1.541667, col = "darkred", lwd = 2)
 legend(
   "topright",
   legend = c("Mean", "95\% CI", "Truth"),
-  col = c("orange3", "orange3", "red"),
+  col = c("orange3", "orange3", "darkred"),
   lty = c(1, 2, 1),
   lwd = 2
 )

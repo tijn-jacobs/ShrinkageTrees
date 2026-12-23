@@ -125,7 +125,6 @@ fit_horseshoe <- CausalHorseForest(
   outcome_type = "right-censored",
   timescale = "log",
   number_of_trees = 200,
-  k = 1.5,
   N_post = 5000,
   N_burn = 5000,
   store_posterior_sample = TRUE
@@ -159,7 +158,7 @@ data("pdac")     # data frame with time, status, treatment, gene expression, ...
 data("ovarian")  # data frame with OS_time, OS_event, treatment, clinical vars, and gene expression columns
 ```
 
-`ovarian` is semi-synthetic: the covariates are real TCGA-OV measurements, while treatment and survival times are simulated from a known data-generating process. The companion table `ovarian_truth` holds the quantities that generated it, so estimates can be scored against the truth:
+`ovarian` is semi-synthetic: the covariates are real TCGA-OV measurements, except the simulated year of diagnosis, while treatment and survival times are simulated from a known data-generating process. The companion table `ovarian_truth` holds the quantities that generated it, so estimates can be scored against the truth:
 
 ```r
 data("ovarian_truth")  # mu, tau, f, propensity, log_time, time, censoring_time
@@ -206,15 +205,19 @@ within a single coherent Bayesian tree framework.
 - For survival-specific Bayesian tree functions, see: `?SurvivalBART`, `?SurvivalDART`, `?SurvivalBCF`, and `?SurvivalShrinkageBCF`.
 - Examples and parameter descriptions can be found in each function’s documentation.
 
-## 🔧 Version 2.1.0: corrected sampler and recalibrated shrinkage
+## 🔧 Version 2.2.0: corrected samplers and results on the log-time scale
 
-Version 2.1.0 fixes two defects in the horseshoe global update, one of which
-made `global_hp` inert. The previous default `k = 0.1` had been calibrated while
-that defect was present, so it is recalibrated to `k = 1` for the single-forest
-models and `k = 1.5` for the causal models — results from earlier versions will
-not reproduce, and re-running old scripts without updating `k` is worse than not
-upgrading. Useful ranges are roughly 0.5–1.5 and 1–2 respectively, with smaller
-values shrinking more aggressively; see [NEWS.md](NEWS.md) for the full account.
+Version 2.2.0 corrects several errors in the samplers, mainly for the horseshoe
+and half-Cauchy priors. They affect all earlier versions, so earlier results will
+not reproduce. Refit your models with this version.
+
+Results for survival outcomes are now always on the log-time scale. `timescale`
+only describes the input. Remove any `log()` around predictions in existing code.
+
+The default `k` is 1 for all models since version 2.2.0. The causal models used
+1.5 in versions 2.1.0 to 2.1.2, and all models used 0.1 before. We recommend
+values between 0.5 and 1.5; smaller values shrink more. See [NEWS.md](NEWS.md)
+for the full account.
 
 ## 🤝 Contributing
 

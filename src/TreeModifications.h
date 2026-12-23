@@ -28,24 +28,6 @@ bool Change(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior,
             std::vector<double>& variable_inclusion_prob, 
             ScaleMixture& scale_mixture, Random& random);
 
-// Function to perform a reversible jump grow operation
-bool RJ_Grow(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior, 
-             const double& sigma, std::vector<size_t>& variable_inclusion_count, 
-             std::vector<double>& variable_inclusion_prob, 
-             ScaleMixture& scale_mixture, Random& random);
-
-// Function to perform a reversible jump prune operation
-bool RJ_Prune(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior, 
-              const double& sigma, std::vector<size_t>& variable_inclusion_count, 
-              std::vector<double>& variable_inclusion_prob, 
-              ScaleMixture& scale_mixture, Random& random);
-
-// Function to perform a reversible jump change operation
-bool RJ_Change(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior, 
-               const double& sigma, std::vector<size_t>& variable_inclusion_count, 
-               std::vector<double>& variable_inclusion_prob, 
-               ScaleMixture& scale_mixture, Random& random);
-
 // Function to perform reversible jumps with specific probabilities for each action
 bool ReversibleJump(Tree& tree, Cutpoints& cutpoints, Data& data, 
                     TreePrior& tree_prior, const double& sigma, const double& omega, 

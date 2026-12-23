@@ -69,20 +69,26 @@ for right-censored observations.}
 \code{"time"} (nonnegative follow-up times, will be log-transformed
 internally) or \code{"log"} (already log-transformed). Used when
 \code{outcome_type} is \code{"right-censored"} or
-\code{"interval-censored"}.}
+\code{"interval-censored"}. This only describes the input: all results are on
+the log-time scale.}
 
 \item{number_of_trees}{Number of trees in the ensemble. Default is 200.}
 
 \item{prior_type}{Type of prior on the step heights. Options include
-\code{"horseshoe"}, \code{"half-cauchy"}, \code{"standard"} and \code{"dirichlet"}.}
+\code{"horseshoe"}, \code{"half-cauchy"}, \code{"standard"} and \code{"dirichlet"}. The Dirichlet
+prior is not available for binary outcomes.}
 
 \item{local_hp}{Local hyperparameter controlling shrinkage on individual
 step heights. Required for \code{prior_type = "standard"}.
 
+For \code{prior_type = "standard"} and \code{"dirichlet"} this is the prior standard
+deviation of a step height in the unit of the outcome (log time for survival
+outcomes, the probit scale for binary outcomes).
+
 For \code{prior_type = "horseshoe"} this may be left \code{NULL}, in which case it
-defaults to \code{k / sqrt(number_of_trees)} with \code{k = 1.0}. Values of \code{k}
-between roughly 0.5 and 1.5 worked well across a wide range of
-simulation settings; \code{k} is also a natural target for cross-validation.
+defaults to \code{k / sqrt(number_of_trees)} with \code{k = 1.0}. We recommend
+values of \code{k} between 0.5 and 1.5: smaller values shrink more. \code{k} is also
+a natural target for cross-validation.
 See the "Choosing k" section of the package vignette.}
 
 \item{global_hp}{Global hyperparameter controlling overall shrinkage.
@@ -140,7 +146,9 @@ chains are run in parallel via \code{parallel::mclapply} and their
 posterior samples are pooled into a single \code{ShrinkageTrees} object,
 so all existing \code{print}, \code{summary}, and \code{predict} methods
 work without modification. On Windows, \code{mclapply} falls back to
-sequential execution.}
+sequential execution. Each chain has its own random number stream, derived
+from the current seed, so \code{set.seed()} makes the fit reproducible for
+any number of cores.}
 
 \item{verbose}{Logical; whether to print verbose output. Default is TRUE.}
 }
@@ -148,10 +156,12 @@ sequential execution.}
 An S3 object of class "ShrinkageTrees" containing the following elements:
 \describe{
 \item{train_predictions}{Vector of posterior mean predictions on the
-training data.}
+training data. For binary outcomes these are on the probit scale;
+see \code{train_probabilities} for the probabilities.}
 \item{test_predictions}{Vector of posterior mean predictions on the test
 data (or on mean covariate vector if \code{X_test} not provided).}
-\item{sigma}{Vector of posterior samples of the error variance.}
+\item{sigma}{Vector of posterior samples of the error standard deviation,
+on the scale of the outcome (log time for survival outcomes).}
 \item{acceptance_ratio}{Average acceptance ratio across trees during
 sampling.}
 \item{train_predictions_sample}{Matrix of posterior samples of training
@@ -205,6 +215,12 @@ Linero (2018), in which splitting probabilities follow a Dirichlet prior
 whose concentration is controlled by a Beta sparsity parameter
 (\code{a_dirichlet}, \code{b_dirichlet}) and an expected sparsity level
 \code{rho_dirichlet}.
+
+For survival outcomes, the outcome is centred and scaled with a censored
+normal fit. This fit uses \code{survival::survreg()} if the \pkg{survival}
+package is installed, and \code{stats::optim()} otherwise. The two agree to
+about six digits. A fit is therefore not identical draw by draw on machines
+with and without \pkg{survival}.
 }
 \examples{
 # Example: Continuous outcome with ShrinkageTrees, two priors

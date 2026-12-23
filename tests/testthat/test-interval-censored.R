@@ -52,7 +52,7 @@ test_that("ShrinkageTrees works for interval-censored survival", {
   expect_s3_class(fit, "ShrinkageTrees")
   expect_length(fit$train_predictions, 50)
   expect_length(fit$sigma, 10)
-  expect_true(all(fit$train_predictions > 0))
+  expect_true(all(is.finite(fit$train_predictions)))
   expect_true(all(fit$sigma > 0))
   expect_false(any(is.na(fit$train_predictions)))
 
@@ -94,7 +94,6 @@ test_that("ShrinkageTrees interval-censored predict works", {
 
   expect_s3_class(pred, "ShrinkageTreesPrediction")
   expect_length(pred$mean, 20)
-  expect_true(all(pred$mean > 0))
   expect_true(all(is.finite(pred$mean)))
   expect_true(all(pred$lower <= pred$upper))
   expect_true(!is.null(pred$predictions_sample))

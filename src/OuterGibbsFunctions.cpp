@@ -1,5 +1,41 @@
 #include "OuterGibbsFunctions.h"
 
+// Draw from N(mean, sd^2) truncated to [lower, upper]; upper may be +Inf.
+// Inverts the CDF on the log scale in the lower tail, so that the draw also
+// stays within the bounds when these are far from the mean.
+static double DrawTruncatedNormal(
+  double mean,
+  double sd,
+  double lower,
+  double upper,
+  Random& random
+) {
+
+  double a = (lower - mean) / sd;
+  double b = (upper - mean) / sd;
+
+  // Mirror an interval above the mean to the lower tail
+  const bool mirror = a > 0.0;
+  if (mirror) {
+    const double temporary = a;
+    a = -b;
+    b = -temporary;
+  }
+
+  // log(Phi(a) + U * (Phi(b) - Phi(a)))
+  const double log_Fa = R::pnorm(a, 0.0, 1.0, 1, 1);
+  const double log_Fb = R::pnorm(b, 0.0, 1.0, 1, 1);
+  const double ratio  = std::exp(log_Fa - log_Fb);  // Phi(a) / Phi(b)
+  const double U      = random.uniform();
+  double z = R::qnorm(log_Fb + std::log(ratio + U * (1.0 - ratio)),
+                      0.0, 1.0, 1, 1);
+
+  if (mirror) z = -z;
+
+  // Guard against rounding
+  return std::min(std::max(mean + sd * z, lower), upper);
+}
+
 void AugmentCensoredObservations(
   bool is_survival,
   double* event_time, 
@@ -15,69 +51,24 @@ void AugmentCensoredObservations(
 
   if (!is_survival) return;
 
-  // Declare variables
-  double prediction, temporary, U;                     
-  
   // Loop over all observations 
   for (size_t i = 0; i < n; i++) {
 
-    // RIGHT CENSORING
-    if (status_indicator[i] == 0 && interval_censoring_indicator[i] == 0) {
+    if (status_indicator[i] != 0) continue;  // Observed event time
 
-      // Draw from N(mu, sigma^2) truncated to [R, +inf)
-      U = random.uniform();
-      prediction = predicted_time[i];
+    if (interval_censoring_indicator[i] == 1) {
 
-      double a  = (observed_right_time[i] - prediction) / sigma; // R bound
+      // INTERVAL CENSORING: the event time lies in [L, R]
+      event_time[i] = DrawTruncatedNormal(predicted_time[i], sigma,
+                                          observed_left_time[i],
+                                          observed_right_time[i], random);
+    } else {
 
-      // Cap at 4 to avoid numerical issues (Fa too close to 1.0),
-      // especially in early MCMC iterations
-      if (a > 4.0) a = 4.0;
-
-      const double Fa = standard_normal_cdf(a);
-
-      // Uniform over [Fa, 1]
-      temporary = Fa + U * (1.0 - Fa);
-
-      // Clamp into (0, 1) for the quantile function
-      temporary = std::max(temporary, std::nextafter(0.0, 1.0));
-      temporary = std::min(temporary, std::nextafter(1.0, 0.0));
-
-      event_time[i] = prediction + sigma * standard_normal_quantile(temporary);
-    }
-
-
-    // INTERVAL CENSORING
-    if (status_indicator[i] == 0 && interval_censoring_indicator[i] == 1) {
-
-      // Sample from the truncated normal distribution on [L, R]
-      U = random.uniform();
-      prediction = predicted_time[i];
-
-      // Standardize bounds: a = (L - mu)/sigma, b = (R - mu)/sigma
-      const double a = (observed_left_time[i]  - prediction) / sigma;
-      const double b = (observed_right_time[i] - prediction) / sigma;
-
-      // CDF at the bounds (handle one-sided cases if ever used)
-      const double Fa = std::isfinite(a) ? standard_normal_cdf(a) : 0.0;
-      const double Fb = std::isfinite(b) ? standard_normal_cdf(b) : 1.0;
-
-      // Guard against degenerate/tiny intervals due to rounding
-      const double width = Fb - Fa;
-      if (width <= 0.0) {
-        // fall back to the lower bound in CDF space
-        temporary = Fa;
-      } else {
-        // uniform on [Fa, Fb]
-        temporary = Fa + U * width;
-      }
-
-      // Clamp into (0, 1) for the quantile function
-      temporary = std::max(temporary, std::nextafter(0.0, 1.0));
-      temporary = std::min(temporary, std::nextafter(1.0, 0.0));
-
-      // Map back to the original scale
-      event_time[i] = prediction + sigma * standard_normal_quantile(temporary);
+      // RIGHT CENSORING: the event time lies in [R, +inf)
+      event_time[i] = DrawTruncatedNormal(predicted_time[i], sigma,
+                                          observed_right_time[i],
+                                          std::numeric_limits<double>::infinity(),
+                                          random);
     }
   }
 }

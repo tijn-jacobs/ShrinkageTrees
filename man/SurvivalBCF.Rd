@@ -28,7 +28,8 @@ SurvivalBCF(
 )
 }
 \arguments{
-\item{time}{Outcome vector of (non-negative) survival times. Required for
+\item{time}{Outcome vector of survival times (strictly positive when
+\code{timescale = "time"}). Required for
 right-censored outcomes; set to \code{NULL} when using interval censoring.}
 
 \item{status}{Event indicator (1 = event, 0 = censored). Required for
@@ -39,7 +40,8 @@ right-censored outcomes; derived automatically for interval censoring.}
 \item{treatment}{Treatment indicator (0/1) for training data.}
 
 \item{timescale}{Either \code{"time"} (log-transform internally) or
-\code{"log"} (already log-transformed).}
+\code{"log"} (already log-transformed). This only describes the input: all
+results are on the log-time scale.}
 
 \item{propensity}{Optional vector of propensity scores. If provided,
 it is appended to the control forest design matrix. Required when
@@ -112,6 +114,13 @@ interval-censored survival outcomes.
 This function implements a simplified AFT-BCF model for right-censored or
 interval-censored survival outcomes. Structural regularisation is induced
 through classical BART priors on the tree structure and leaf parameters.
+
+The prior standard deviation of the treatment effect \eqn{\tau(x)} is
+\eqn{1 / 0.674 = 1.48} times the estimated standard deviation of the log
+times. This is the scale of the default prior of Hahn et al. (2020), whose
+median is that standard deviation. Up to version 2.1.2 it was 1.48 on the
+log-time scale for any data. For another value, call
+\code{\link{CausalShrinkageForest}} with \code{local_hp_treat}.
 
 For right-censored data, supply \code{time} and \code{status}.
 For interval-censored data, supply \code{left_time} and \code{right_time}

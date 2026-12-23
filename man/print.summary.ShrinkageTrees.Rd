@@ -4,13 +4,17 @@
 \alias{print.summary.ShrinkageTrees}
 \title{Print a ShrinkageTrees model summary}
 \usage{
-\method{print}{summary.ShrinkageTrees}(x, n_vi = 10, ...)
+\method{print}{summary.ShrinkageTrees}(x, n_vi = 10, variable_importance = FALSE, ...)
 }
 \arguments{
 \item{x}{A \code{summary.ShrinkageTrees} object.}
 
-\item{n_vi}{Maximum number of variables to display in the variable
-importance table. Default \code{10}.}
+\item{n_vi}{Maximum number of variables to show when
+\code{variable_importance = TRUE}. Default \code{10}.}
+
+\item{variable_importance}{Whether to print the variable importance.
+Default \code{FALSE}. The values are always in
+\code{x$variable_importance}.}
 
 \item{...}{Currently unused.}
 }
@@ -19,8 +23,8 @@ Invisibly returns \code{x}.
 }
 \description{
 Displays a detailed summary of a \code{ShrinkageTrees} model, including
-model specification, posterior sigma, prediction summaries, variable
-importance, and MCMC diagnostics.
+model specification, posterior sigma, prediction summaries, optionally the
+variable importance, and MCMC diagnostics.
 }
 \seealso{
 \code{\link{summary.ShrinkageTrees}}

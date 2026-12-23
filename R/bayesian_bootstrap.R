@@ -40,7 +40,7 @@
 #'   \code{\link{predict.CausalShrinkageForest}}
 #'
 #' @examples
-#' # Small toy causal model (binary outcome, for speed)
+#' # Small toy causal model (few trees and draws, for speed)
 #' set.seed(1)
 #' n <- 40; p <- 3
 #' X <- matrix(runif(n * p), ncol = p)

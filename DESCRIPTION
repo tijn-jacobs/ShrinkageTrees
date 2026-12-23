@@ -1,8 +1,8 @@
 Package: ShrinkageTrees
 Type: Package
 Title: Bayesian Tree Ensembles for Survival Analysis and Causal Inference
-Version: 2.1.2
-Date: 2026-12-01
+Version: 2.2.0
+Date: 2026-12-19
 Authors@R: 
     c(person("Tijn", "Jacobs",
              role = c("aut", "cre"),
@@ -42,8 +42,8 @@ VignetteBuilder:
     knitr
 Roxygen:
     list(markdown = TRUE)
-RoxygenNote: 7.3.3
 Encoding: UTF-8
 LazyData: true
 LazyDataCompression: xz
 Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.1

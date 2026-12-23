@@ -21,10 +21,10 @@ bool BirthDeathStep(StanTree& tree, CutpointMatrix& cutpoints,
     StanTree* target_leaf        = nullptr;
     size_t    split_var          = 0;
     size_t    cut_val            = 0;
-    double    log_proposal_ratio = 0.0;
+    double    proposal_ratio = 0.0;
 
     BirthProposal(tree, cutpoints, prior_info, splittable_leaves, prob_birth,
-                  target_leaf, split_var, cut_val, log_proposal_ratio,
+                  target_leaf, split_var, cut_val, proposal_ratio,
                   variable_split_counts, split_probabilities,
                   use_augmentation, random);
 
@@ -49,7 +49,7 @@ bool BirthDeathStep(StanTree& tree, CutpointMatrix& cutpoints,
                                             left_wr_sum + right_wr_sum,
                                             sigma, prior_info.eta);
       accept_prob = 1.0;
-      log_alpha   = std::log(log_proposal_ratio)
+      log_alpha   = std::log(proposal_ratio)
                     + (log_lik_left + log_lik_right - log_lik_parent)
                     + std::log(sigma);
       log_alpha   = std::min(0.0, log_alpha);
@@ -74,11 +74,16 @@ bool BirthDeathStep(StanTree& tree, CutpointMatrix& cutpoints,
     // ----------------------------------------------------------------
     // Death proposal
     // ----------------------------------------------------------------
+    // A stump only gets here when it cannot split (no cutpoints on any
+    // variable, prob_birth = 0). It has no nog node to prune, so the move is a
+    // null move. Without this check nog_nodes[0] reads an empty vector.
+    if (tree.TreeSize() == 1) return false;
+
     StanTree* nog_node           = nullptr;
-    double    log_proposal_ratio = 0.0;
+    double    proposal_ratio = 0.0;
 
     DeathProposal(tree, cutpoints, prior_info, splittable_leaves, prob_birth,
-                  nog_node, log_proposal_ratio, random);
+                  nog_node, proposal_ratio, random);
 
     // Weighted sufficient statistics for the two leaf children of the nog
     // node.
@@ -99,7 +104,7 @@ bool BirthDeathStep(StanTree& tree, CutpointMatrix& cutpoints,
                                           left_wr_sum + right_wr_sum,
                                           sigma, prior_info.eta);
 
-    double log_alpha = std::log(log_proposal_ratio)
+    double log_alpha = std::log(proposal_ratio)
                        + (log_lik_parent - log_lik_left - log_lik_right)
                        - std::log(sigma);
     log_alpha = std::min(0.0, log_alpha);

@@ -6,10 +6,9 @@ Everything needed to regenerate the results in
 > Survival Analysis and Causal Inference.*
 > [arXiv:2606.12317](https://arxiv.org/abs/2606.12317)
 
-All scripts require **ShrinkageTrees >= 2.1.0** and stop if an older version is
-installed. Version 2.1.0 corrects two defects in the horseshoe global update and
-recalibrates the default `k`; results from earlier releases do not reproduce.
-See `NEWS.md` in the package root.
+All scripts require **ShrinkageTrees >= 2.2.0** and stop if an older version is
+installed. Version 2.2.0 corrects errors in the samplers; results from earlier
+releases do not reproduce. See `NEWS.md` in the package root.
 
 | file | produces |
 |---|---|

@@ -230,7 +230,7 @@ void BirthProposal(StanTree& tree, CutpointMatrix& cutpoints,
                    std::vector<StanTree*>& splittable_leaves,
                    double& prob_birth, StanTree*& target_leaf,
                    size_t& split_var, size_t& cut_val,
-                   double& log_proposal_ratio,
+                   double& proposal_ratio,
                    std::vector<size_t>& variable_split_counts,
                    std::vector<double>& split_probabilities,
                    bool use_augmentation, Random& random)
@@ -345,7 +345,7 @@ void BirthProposal(StanTree& tree, CutpointMatrix& cutpoints,
       : 1.0 / (num_nogs + 1.0);
   }
 
-  log_proposal_ratio =
+  proposal_ratio =
     (prob_grow_leaf * (1.0 - prob_grow_left) * (1.0 - prob_grow_right) *
      prob_death_proposed * prob_choose_nog) /
     ((1.0 - prob_grow_leaf) * prob_choose_leaf * prob_birth);
@@ -356,7 +356,7 @@ void DeathProposal(StanTree& tree, CutpointMatrix& cutpoints,
                    PriorInfo& prior_info,
                    std::vector<StanTree*>& splittable_leaves,
                    double& prob_birth, StanTree*& nog_node,
-                   double& log_proposal_ratio, Random& random)
+                   double& proposal_ratio, Random& random)
 {
   std::vector<StanTree*> nog_nodes;
   tree.CollectNogs(nog_nodes);
@@ -386,7 +386,7 @@ void DeathProposal(StanTree& tree, CutpointMatrix& cutpoints,
   double prob_death_current      = 1.0 - prob_birth;
   double prob_choose_nog_current = 1.0 / nog_nodes.size();
 
-  log_proposal_ratio =
+  proposal_ratio =
     ((1.0 - prob_grow_nog) * prob_birth_proposed * prob_choose_leaf_proposed) /
     (prob_grow_nog * (1.0 - prob_grow_left_child) *
      (1.0 - prob_grow_right_child) * prob_death_current *

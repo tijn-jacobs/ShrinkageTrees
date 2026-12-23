@@ -44,9 +44,9 @@ print(fit_rc)
 cat("\n")
 summary(fit_rc)
 
-# Predictions should be positive
-stopifnot(all(fit_rc$train_predictions > 0))
-stopifnot(all(fit_rc$test_predictions > 0))
+# Predictions are on the log-time scale
+stopifnot(all(is.finite(fit_rc$train_predictions)))
+stopifnot(all(is.finite(fit_rc$test_predictions)))
 
 # C-index
 if (requireNamespace("survival", quietly = TRUE)) {
@@ -98,8 +98,8 @@ fit_ic <- HorseTrees(
 cat("\n")
 print(fit_ic)
 
-stopifnot(all(fit_ic$train_predictions > 0))
-stopifnot(all(fit_ic$test_predictions > 0))
+stopifnot(all(is.finite(fit_ic$train_predictions)))
+stopifnot(all(is.finite(fit_ic$test_predictions)))
 cat("Interval-censored model OK.\n")
 
 # ── 3. Survival wrappers ───────────────────────────────────────────────────
@@ -114,7 +114,7 @@ fit_sbart <- SurvivalBART(
   verbose = FALSE
 )
 print(fit_sbart)
-stopifnot(all(fit_sbart$train_predictions > 0))
+stopifnot(all(is.finite(fit_sbart$train_predictions)))
 cat("SurvivalBART OK.\n")
 
 # ── 4. Survival plots ─────────────────────────────────────────────────────

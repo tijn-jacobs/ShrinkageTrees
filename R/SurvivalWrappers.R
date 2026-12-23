@@ -5,7 +5,8 @@
 #' \eqn{\log(Y) = f(x) + \varepsilon}.
 #' Supports both right-censored and interval-censored survival outcomes.
 #'
-#' @param time Outcome vector of (non-negative) survival times. Required for
+#' @param time Outcome vector of survival times (strictly positive when
+#'   \code{timescale = "time"}). Required for
 #'   right-censored outcomes; set to \code{NULL} when using interval censoring.
 #' @param status Event indicator (1 = event, 0 = censored). Required for
 #'   right-censored outcomes; derived automatically for interval censoring.
@@ -13,7 +14,8 @@
 #' @param X_test Optional test matrix. If NULL, predictions are computed at
 #'   the column means of \code{X_train}.
 #' @param timescale Either \code{"time"} (log-transform internally) or
-#'   \code{"log"} (already log-transformed).
+#'   \code{"log"} (already log-transformed). This only describes the input: all
+#'   results are on the log-time scale.
 #' @param number_of_trees Number of trees in the ensemble. Default is 200.
 #' @param k Scaling constant used to calibrate the prior variance of the
 #'   step heights.
@@ -141,20 +143,20 @@ SurvivalBART <- function(
 
   interval_censored <- !is.null(left_time) && !is.null(right_time)
 
+  # A misspelled timescale would otherwise be read as "log" without a message
+  timescale <- match.arg(timescale, c("time", "log"))
+  .check_outcome(time, status, left_time, right_time,
+                 if (interval_censored) "interval-censored" else "right-censored",
+                 y_name = "time")
+
   if (interval_censored) {
     if (any(left_time <= 0) && timescale == "time")
       stop("Survival times must be strictly positive when timescale = 'time'.")
 
-    # Derive representative values for local_hp calibration
-    y_proxy <- .interval_censoring(left_time, right_time)$y
-
-    if (timescale == "time") {
-      local_hp <- (max(log(y_proxy)) - min(log(y_proxy))) /
-        (k * 2 * sqrt(number_of_trees))
-    } else {
-      local_hp <- (max(y_proxy) - min(y_proxy)) /
-        (k * 2 * sqrt(number_of_trees))
-    }
+    # Derive representative log times for local_hp calibration
+    y_proxy <- .interval_censoring(.to_log_time(left_time,  timescale),
+                                   .to_log_time(right_time, timescale))$y
+    local_hp <- (max(y_proxy) - min(y_proxy)) / (k * 2 * sqrt(number_of_trees))
 
     fit <- ShrinkageTrees(
             left_time = left_time,
@@ -179,13 +181,8 @@ SurvivalBART <- function(
     if (any(time <= 0) && timescale == "time")
       stop("Survival times must be strictly positive when timescale = 'time'.")
 
-    if (timescale == "time") {
-      local_hp <- (max(log(time)) - min(log(time))) /
-        (k * 2 * sqrt(number_of_trees))
-    } else {
-      local_hp <- (max(time) - min(time)) /
-        (k * 2 * sqrt(number_of_trees))
-    }
+    log_time <- .to_log_time(time, timescale)
+    local_hp <- (max(log_time) - min(log_time)) / (k * 2 * sqrt(number_of_trees))
 
     fit <- ShrinkageTrees(
             y = time,
@@ -328,6 +325,12 @@ SurvivalDART <- function(
 
   interval_censored <- !is.null(left_time) && !is.null(right_time)
 
+  # A misspelled timescale would otherwise be read as "log" without a message
+  timescale <- match.arg(timescale, c("time", "log"))
+  .check_outcome(time, status, left_time, right_time,
+                 if (interval_censored) "interval-censored" else "right-censored",
+                 y_name = "time")
+
   if (is.null(rho_dirichlet)) {
     rho_dirichlet <- ncol(X_train)
   }
@@ -336,16 +339,10 @@ SurvivalDART <- function(
     if (any(left_time <= 0) && timescale == "time")
       stop("Survival times must be strictly positive when timescale = 'time'.")
 
-    # Derive representative values for local_hp calibration
-    y_proxy <- .interval_censoring(left_time, right_time)$y
-
-    if (timescale == "time") {
-      local_hp <- (max(log(y_proxy)) - min(log(y_proxy))) /
-        (k * 2 * sqrt(number_of_trees))
-    } else {
-      local_hp <- (max(y_proxy) - min(y_proxy)) /
-        (k * 2 * sqrt(number_of_trees))
-    }
+    # Derive representative log times for local_hp calibration
+    y_proxy <- .interval_censoring(.to_log_time(left_time,  timescale),
+                                   .to_log_time(right_time, timescale))$y
+    local_hp <- (max(y_proxy) - min(y_proxy)) / (k * 2 * sqrt(number_of_trees))
 
     fit <- ShrinkageTrees(
             left_time = left_time,
@@ -373,13 +370,8 @@ SurvivalDART <- function(
     if (any(time <= 0) && timescale == "time")
       stop("Survival times must be strictly positive when timescale = 'time'.")
 
-    if (timescale == "time") {
-      local_hp <- (max(log(time)) - min(log(time))) /
-        (k * 2 * sqrt(number_of_trees))
-    } else {
-      local_hp <- (max(time) - min(time)) /
-        (k * 2 * sqrt(number_of_trees))
-    }
+    log_time <- .to_log_time(time, timescale)
+    local_hp <- (max(log_time) - min(log_time)) / (k * 2 * sqrt(number_of_trees))
 
     fit <- ShrinkageTrees(
             y = time,
@@ -444,6 +436,13 @@ SurvivalDART <- function(
 #' This function implements a simplified AFT-BCF model for right-censored or
 #' interval-censored survival outcomes. Structural regularisation is induced
 #' through classical BART priors on the tree structure and leaf parameters.
+#'
+#' The prior standard deviation of the treatment effect \eqn{\tau(x)} is
+#' \eqn{1 / 0.674 = 1.48} times the estimated standard deviation of the log
+#' times. This is the scale of the default prior of Hahn et al. (2020), whose
+#' median is that standard deviation. Up to version 2.1.2 it was 1.48 on the
+#' log-time scale for any data. For another value, call
+#' \code{\link{CausalShrinkageForest}} with \code{local_hp_treat}.
 #'
 #' For right-censored data, supply \code{time} and \code{status}.
 #' For interval-censored data, supply \code{left_time} and \code{right_time}
@@ -549,6 +548,12 @@ SurvivalBCF <- function(
 
   interval_censored <- !is.null(left_time) && !is.null(right_time)
 
+  # A misspelled timescale would otherwise be read as "log" without a message
+  timescale <- match.arg(timescale, c("time", "log"))
+  .check_outcome(time, status, left_time, right_time,
+                 if (interval_censored) "interval-censored" else "right-censored",
+                 y_name = "time")
+
   if (!interval_censored && (is.null(time) || is.null(status)))
     stop("'time' and 'status' are required for right-censored outcomes.")
 
@@ -557,6 +562,9 @@ SurvivalBCF <- function(
 
   if (!interval_censored && any(time <= 0) && timescale == "time")
     stop("Survival times must be strictly positive when timescale = 'time'.")
+
+  # A single covariate may be passed as a plain vector
+  if (!is.matrix(X_train)) X_train <- as.matrix(X_train)
 
   if (length(treatment) != nrow(X_train))
     stop("Length of treatment must match number of training observations.")
@@ -567,13 +575,13 @@ SurvivalBCF <- function(
     X_train_control <- X_train
   }
 
-  if (interval_censored) {
-    # Derive status and starting values from the boundaries for censored_info
-    ic   <- .interval_censoring(left_time, right_time)
-    info <- censored_info(ic$y, ic$status,
-                          left_time = left_time, right_time = right_time)
-    sd_time <- info$sd
+  # Prior SD of a step height in the treatment forest, on the standardized
+  # scale on which CausalShrinkageForest() reads it for this prior. The SD of
+  # tau(x) is then 1 / 0.674 = 1.48 times the SD of the log times: the scale
+  # of the default prior of Hahn et al. (2020), whose median is that SD.
+  hp_treat <- 1 / (0.674 * sqrt(number_of_trees_treat))
 
+  if (interval_censored) {
     fit <- CausalShrinkageForest(
       left_time = left_time,
       right_time = right_time,
@@ -586,7 +594,7 @@ SurvivalBCF <- function(
       prior_type_control = "standard-halfcauchy",
       prior_type_treat = "standard",
 
-      local_hp_treat = 1 / (sd_time * sqrt(number_of_trees_treat) * 0.674),
+      local_hp_treat = hp_treat,
 
       number_of_trees_control = number_of_trees_control,
       number_of_trees_treat = number_of_trees_treat,
@@ -606,9 +614,6 @@ SurvivalBCF <- function(
       ...
     )
   } else {
-    info <- censored_info(time, status)
-    sd_time <- info$sd
-
     fit <- CausalShrinkageForest(
       y = time,
       status = status,
@@ -621,7 +626,7 @@ SurvivalBCF <- function(
       prior_type_control = "standard-halfcauchy",
       prior_type_treat = "standard",
 
-      local_hp_treat = 1 / (sd_time * sqrt(number_of_trees_treat) * 0.674),
+      local_hp_treat = hp_treat,
 
       number_of_trees_control = number_of_trees_control,
       number_of_trees_treat = number_of_trees_treat,
@@ -682,6 +687,11 @@ SurvivalBCF <- function(
 #' The Dirichlet prior follows the sparse splitting framework of Linero (2018),
 #' where splitting probabilities are governed by a Beta-Dirichlet hierarchy.
 #' The sparsity level is controlled by \code{a_dir} and \code{b_dir}.
+#'
+#' The prior standard deviation of the treatment effect \eqn{\tau(x)} is
+#' \eqn{1 / 0.674 = 1.48} times the estimated standard deviation of the log
+#' times, as in \code{\link{SurvivalBCF}}. Up to version 2.1.2 it was 1.48
+#' on the log-time scale for any data.
 #'
 #' Survival outcomes are modeled using an AFT formulation with censoring
 #' handled via data augmentation. Both right-censored and interval-censored
@@ -782,6 +792,12 @@ SurvivalShrinkageBCF <- function(
 
   interval_censored <- !is.null(left_time) && !is.null(right_time)
 
+  # A misspelled timescale would otherwise be read as "log" without a message
+  timescale <- match.arg(timescale, c("time", "log"))
+  .check_outcome(time, status, left_time, right_time,
+                 if (interval_censored) "interval-censored" else "right-censored",
+                 y_name = "time")
+
   if (!interval_censored && (is.null(time) || is.null(status)))
     stop("'time' and 'status' are required for right-censored outcomes.")
 
@@ -790,6 +806,9 @@ SurvivalShrinkageBCF <- function(
 
   if (!interval_censored && any(time <= 0) && timescale == "time")
     stop("Survival times must be strictly positive when timescale = 'time'.")
+
+  # A single covariate may be passed as a plain vector
+  if (!is.matrix(X_train)) X_train <- as.matrix(X_train)
 
   if (length(treatment) != nrow(X_train))
     stop("Length of treatment must match number of training observations.")
@@ -804,13 +823,13 @@ SurvivalShrinkageBCF <- function(
     rho_dir_treat <- ncol(X_train)
   }
 
-  if (interval_censored) {
-    # Derive status and starting values from the boundaries for censored_info
-    ic   <- .interval_censoring(left_time, right_time)
-    info <- censored_info(ic$y, ic$status,
-                          left_time = left_time, right_time = right_time)
-    sd_time <- info$sd
+  # Prior SD of a step height in the treatment forest, on the standardized
+  # scale on which CausalShrinkageForest() reads it for this prior. The SD of
+  # tau(x) is then 1 / 0.674 = 1.48 times the SD of the log times: the scale
+  # of the default prior of Hahn et al. (2020), whose median is that SD.
+  hp_treat <- 1 / (0.674 * sqrt(number_of_trees_treat))
 
+  if (interval_censored) {
     fit <- CausalShrinkageForest(
       left_time = left_time,
       right_time = right_time,
@@ -823,7 +842,7 @@ SurvivalShrinkageBCF <- function(
       prior_type_control = "dirichlet-halfcauchy",
       prior_type_treat = "dirichlet",
 
-      local_hp_treat = 1 / (sd_time * sqrt(number_of_trees_treat) * 0.674),
+      local_hp_treat = hp_treat,
 
       number_of_trees_control = number_of_trees_control,
       number_of_trees_treat = number_of_trees_treat,
@@ -850,9 +869,6 @@ SurvivalShrinkageBCF <- function(
       ...
     )
   } else {
-    info <- censored_info(time, status)
-    sd_time <- info$sd
-
     fit <- CausalShrinkageForest(
       y = time,
       status = status,
@@ -865,7 +881,7 @@ SurvivalShrinkageBCF <- function(
       prior_type_control = "dirichlet-halfcauchy",
       prior_type_treat = "dirichlet",
 
-      local_hp_treat = 1 / (sd_time * sqrt(number_of_trees_treat) * 0.674),
+      local_hp_treat = hp_treat,
 
       number_of_trees_control = number_of_trees_control,
       number_of_trees_treat = number_of_trees_treat,

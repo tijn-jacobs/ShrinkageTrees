@@ -66,6 +66,8 @@ Rcpp::List probitHorseTrees_cpp(SEXP nSEXP,
   // Declare what has to be returned
   Rcpp::NumericVector train_predictions_mean(n);
   Rcpp::NumericVector test_predictions_mean(n_test);
+  Rcpp::NumericVector train_probabilities_mean(n);
+  Rcpp::NumericVector test_probabilities_mean(n_test);
 
   bool store_posterior_sample = Rcpp::as<bool>(store_posterior_sampleSEXP);
   Rcpp::NumericMatrix train_predictions_sample;
@@ -91,12 +93,15 @@ Rcpp::List probitHorseTrees_cpp(SEXP nSEXP,
     Rcpp::stop("Invalid prior type provided. Choose one of: 'horseshoe', 'halfcauchy', 'standard'.");
   }
   
-  // Initialize the scale mixture prior on the step heights in the leaves
-  ScaleMixture scale_mixture(prior, param1, param2);
+  // Initialize the scale mixture prior on the step heights in the leaves.
+  // For the standard prior param1 is the SD of a step height. The tree moves
+  // square it themselves; FixedVariance expects the variance.
+  double scale_param1 = (prior == PriorType::FixedVariance) ? param1 * param1 : param1;
+  ScaleMixture scale_mixture(prior, scale_param1, param2);
   
   // Build the forest
   Forest forest(number_of_trees);
-  forest.SetTreePrior(base, power, param1, p_grow, p_prune); // In case of NON-RJ; param1 = step height variance
+  forest.SetTreePrior(base, power, param1, p_grow, p_prune); // In case of NON-RJ; param1 = step height SD
   forest.SetUpForest(p, n, X_train, latent_z, nullptr, omega);
 
   // Initialize the latent observations
@@ -110,6 +115,11 @@ Rcpp::List probitHorseTrees_cpp(SEXP nSEXP,
   
   for (size_t i = 0; i < n; i++) train_predictions_mean[i] = 0.0;
   for (size_t i = 0; i < n_test; i++) test_predictions_mean[i] = 0.0;
+
+  // P(y = 1) for a given value of the forest
+  auto probability = [latent_threshold](double f) {
+    return R::pnorm(f + latent_threshold, 0.0, 1.0, 1, 0);
+  };
   
   
   //-----------------------------------------------------------
@@ -129,7 +139,11 @@ Rcpp::List probitHorseTrees_cpp(SEXP nSEXP,
   int time1 = time(&time_stamp);
   
   for (size_t i = 0; i < total; i++) {
-    
+
+    // Let the user stop a long run. This uses no random numbers, so it does
+    // not change the draws.
+    if (i % 20 == 0) Rcpp::checkUserInterrupt();
+
     if(print_progress){
       // Progress bar
       float progress = static_cast<float>(i) / static_cast<float>(total);
@@ -160,9 +174,10 @@ Rcpp::List probitHorseTrees_cpp(SEXP nSEXP,
     // Store the predictions at the correct sampling points
     if (i >= N_burn) {
 
-      // Store posterior mean of training predictions
+      // Store posterior mean of training predictions and probabilities
       for (size_t k = 0; k < n; k++) {
         train_predictions_mean[k] += forest.GetPrediction(k);
+        train_probabilities_mean[k] += probability(forest.GetPrediction(k));
       }
 
       // Store posterior samples of training predictions
@@ -184,10 +199,11 @@ Rcpp::List probitHorseTrees_cpp(SEXP nSEXP,
         }
       }
 
-      // Store posterior mean of test predictions
+      // Store posterior mean of test predictions and probabilities
       if (n_test > 0) {
         for (size_t k = 0; k < n_test; k++) {
           test_predictions_mean[k] += testpred[k];
+          test_probabilities_mean[k] += probability(testpred[k]);
         }
       }
     }
@@ -195,15 +211,22 @@ Rcpp::List probitHorseTrees_cpp(SEXP nSEXP,
   }
     
   // Scale the predictions by the number of posterior samples
-  for (size_t k = 0; k < n; k++) train_predictions_mean[k] /= N_post;
-  for (size_t k = 0; k < n_test; k++) test_predictions_mean[k] /= N_post;
+  for (size_t k = 0; k < n; k++) {
+    train_predictions_mean[k] /= N_post;
+    train_probabilities_mean[k] /= N_post;
+  }
+  for (size_t k = 0; k < n_test; k++) {
+    test_predictions_mean[k] /= N_post;
+    test_probabilities_mean[k] /= N_post;
+  }
 
-  // Calculate the mean acceptance ratio
+  // Calculate the mean acceptance ratio over the kept iterations, as the
+  // other samplers do
   double sum_accept = 0.0;
-  for (size_t i = 0; i < total * number_of_trees; ++i) {
+  for (size_t i = N_burn * number_of_trees; i < total * number_of_trees; ++i) {
     sum_accept += accepted[i];
   }
-  double mean_accept = sum_accept / (total * number_of_trees);
+  double mean_accept = sum_accept / (N_post * number_of_trees);
   
   // Register the end time
   int time2 = time(&time_stamp);
@@ -226,6 +249,8 @@ Rcpp::List probitHorseTrees_cpp(SEXP nSEXP,
   Rcpp::List results;
   results["train_predictions"] = train_predictions_mean;
   results["test_predictions"] = test_predictions_mean;
+  results["train_probabilities"] = train_probabilities_mean;
+  results["test_probabilities"] = test_probabilities_mean;
   results["acceptance_ratio"] = mean_accept;
   if (store_posterior_sample) {
     results["test_predictions_sample"] = test_predictions_sample;

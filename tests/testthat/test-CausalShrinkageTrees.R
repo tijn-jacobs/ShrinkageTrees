@@ -609,9 +609,54 @@ for (coding in c("binary", "centered")) {
     expect_lt(abs(mean(fit$train_predictions_treat) - tau), 0.5)
 
     # Noise SD: about 0.44 to 0.49 when the weights are used. Before the fix
-    # it was 0.81 (binary) and 0.28 (centered). fit$sigma is on the
-    # standardized scale (y / sigma_hat).
-    sigma_post <- mean(fit$sigma) * fit$preprocess$sigma_hat
-    expect_lt(abs(sigma_post / sigma_true - 1), 0.25)
+    # it was 0.81 (binary) and 0.28 (centered).
+    expect_lt(abs(mean(fit$sigma) / sigma_true - 1), 0.25)
   })
 }
+
+
+# ── The control forest uses the current censored times ───────────────────────
+#
+# Up to 2.1.2 the control forest was fitted to the censored times of one sweep
+# earlier. The test makes that lag visible. With a constant covariate no tree
+# can split, so each forest is a single mean, and the prior keeps the treatment
+# effect near zero. About 93% of the outcomes are censored, so each draw of the
+# control mean depends strongly on the previous one. With the lag, the even and
+# odd sweeps form two separate chains and the lag-1 autocorrelation is zero.
+#
+# In a stand-alone simulation of this design over eight seeds, the lag-1
+# autocorrelation was 0.58 to 0.77, and -0.06 to 0.08 with the lag.
+
+test_that("the control forest is fitted to the current censored times", {
+  skip_on_cran()
+
+  set.seed(2026)
+  n      <- 100
+  cutoff <- -1.5
+  log_t  <- rnorm(n)
+  X      <- matrix(1, nrow = n, ncol = 1)
+
+  fit <- CausalShrinkageForest(
+    y = pmin(log_t, cutoff),
+    status = as.integer(log_t <= cutoff),
+    X_train_control = X,
+    X_train_treat = X,
+    treatment_indicator_train = rbinom(n, 1, 0.5),
+    outcome_type = "right-censored",
+    timescale = "log",
+    number_of_trees_control = 1,
+    number_of_trees_treat = 1,
+    prior_type_control = "standard",
+    prior_type_treat = "standard",
+    local_hp_control = 1,
+    local_hp_treat = 0.01,
+    sigma = 1,
+    N_post = 2000,
+    N_burn = 200,
+    store_posterior_sample = TRUE,
+    verbose = FALSE
+  )
+
+  mu <- fit$train_predictions_sample_control[, 1]
+  expect_gt(cor(mu[-1], mu[-length(mu)]), 0.3)
+})

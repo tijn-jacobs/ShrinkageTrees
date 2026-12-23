@@ -67,9 +67,6 @@
 //   example, in the HalfCauchy prior, the global parameter tau regularizes 
 //   the variance across all nodes.
 
-// The implementation in this file follows the notation in the 
-// Implementation_Notes.pdf, ensuring consistency between the theoretical 
-// model and the codebase.
 
 
 #ifndef GUARD_ScaleMixture_h
@@ -260,8 +257,8 @@ class HalfCauchy : public EtaPrior {
   double tau;
   
 public:
-  // Constructor to initialize tau and alpha (default values are 1.0)
-  HalfCauchy(double _tau = 1.0, double _alpha = 1.0);
+  // Constructor to initialize alpha and tau (default values are 1.0)
+  HalfCauchy(double _alpha = 1.0, double _tau = 1.0);
   
   // Propose new parameters based on the Half-Cauchy prior
   void Propose(Parameters& parameters, 

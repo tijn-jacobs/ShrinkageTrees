@@ -3,11 +3,6 @@
 # the user chooses the covariates, the method does no selection of its own.
 
 #' Is this fit a survival model?
-#'
-#' `timescale` governs the stored scale only for survival outcomes. It keeps
-#' its default (`"time"`) for continuous and binary fits, whose draws are never
-#' exponentiated, so it must not be read on its own.
-#'
 #' @noRd
 .pp_is_survival <- function(object)
   isTRUE(object$outcome_type %in% c("right-censored", "interval-censored"))
@@ -15,10 +10,9 @@
 #' Extract posterior draws on the additive scale
 #'
 #' Returns the posterior draws of the fitted function (S x n) together with the
-#' evaluation design (n x p). The stored draws are exponentiated when
-#' `timescale = "time"`, and binary fits store probabilities, so neither can be
-#' projected as stored; this function normalises both to the additive scale and
-#' reports which scale it ended up on.
+#' evaluation design (n x p). The stored draws are already additive: on the
+#' log-time scale for survival outcomes and on the probit scale for binary
+#' outcomes. The function reports which scale that is.
 #'
 #' @param object A fitted `ShrinkageTrees` or `CausalShrinkageForest` object.
 #' @param target For causal fits, `"treatment"` (project tau) or
@@ -39,16 +33,7 @@
     }
     if (is.null(draws))
       stop("No posterior sample stored. Refit with store_posterior_sample = TRUE.")
-    ## timescale only governs the stored scale for survival outcomes; it keeps
-    ## its default value for continuous fits, whose draws are never exponentiated.
-    if (.pp_is_survival(object) && identical(object$timescale, "time")) {
-      draws     <- log(draws)
-      scale_lab <- "log-time (inverted from stored acceleration factors)"
-    } else if (.pp_is_survival(object)) {
-      scale_lab <- "log-time"
-    } else {
-      scale_lab <- "response"
-    }
+    scale_lab <- if (.pp_is_survival(object)) "log-time" else "response"
 
   } else if (inherits(object, "ShrinkageTrees")) {
     draws <- object$train_predictions_sample
@@ -57,13 +42,8 @@
       stop("No posterior sample stored. Refit with store_posterior_sample = TRUE.")
     if (identical(object$outcome_type, "binary")) {
       scale_lab <- "probit (latent)"
-    } else if (!.pp_is_survival(object)) {
-      scale_lab <- "response"
-    } else if (identical(object$timescale, "time")) {
-      draws     <- log(draws)
-      scale_lab <- "log-time (inverted from stored time scale)"
     } else {
-      scale_lab <- "log-time"
+      scale_lab <- if (.pp_is_survival(object)) "log-time" else "response"
     }
 
   } else {
@@ -72,7 +52,7 @@
   }
 
   X <- as.matrix(X)
-  if (is.null(colnames(X))) colnames(X) <- paste0("X", seq_len(ncol(X)))
+  colnames(X) <- .clean_names(colnames(X), ncol(X))
   if (ncol(draws) != nrow(X))
     stop("draws has ", ncol(draws), " columns but the design has ", nrow(X),
          " rows -- check orientation.")
@@ -480,7 +460,7 @@ posterior_projection.default <- function(object, X,
          "Inspect the stored posterior sample on the fitted object ",
          "(train_predictions_sample / _treat / _control).", call. = FALSE)
   X     <- as.matrix(X)
-  if (is.null(colnames(X))) colnames(X) <- paste0("X", seq_len(ncol(X)))
+  colnames(X) <- .clean_names(colnames(X), ncol(X))
   n <- nrow(X); S <- nrow(draws)
   if (ncol(draws) != n)
     stop("draws must be S x n with n = nrow(X); got ", ncol(draws), " vs ",

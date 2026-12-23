@@ -56,7 +56,9 @@ cat(sprintf("AUC: %.3f\n", auc))
 
 # Predict on new data
 pred <- predict(fit, newdata = X_test)
-stopifnot(all(pred$probabilities >= 0 & pred$probabilities <= 1))
+stopifnot(length(pred$mean) == nrow(X_test))
+stopifnot(all(pred$lower >= 0 & pred$upper <= 1))
+stopifnot(all(pred$lower <= pred$mean & pred$mean <= pred$upper))
 cat(sprintf("Test predictions: %d observations\n", length(pred$mean)))
 
 cat("\nAll binary tests passed.\n")

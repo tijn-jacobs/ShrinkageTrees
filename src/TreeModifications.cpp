@@ -15,114 +15,6 @@
 // Non-reversible tree moves // 
 //                           //
 
-/*
-bool Grow(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior, 
-          const double& sigma, std::vector<size_t>& variable_inclusion_count, 
-          std::vector<double>& variable_inclusion_prob, 
-          ScaleMixture& scale_mixture, Random& random) {
-
-  // Calculate the probability of growing a tree at a good bottom node
-  std::vector<Tree*> leaves;  // Nodes that can potentially be split
-  double prob_birth_proposal_cur = GrowProbability(tree, cutpoints, tree_prior, leaves); // Probability of growing
-
-  // Select a random bottom node from the list of good bottom nodes
-  size_t g_node_index = floor(random.uniform() * leaves.size());
-  Tree* g_node = leaves[g_node_index]; // The chosen node for the growth operation
-
-  // Initialize variable for the cutpoint index
-  size_t cut_val = 0;
-
-  // Retrieve the list of variables that the chosen node can split on
-  std::vector<size_t> cut_variables;
-  GetSplittableVariables(*g_node, cutpoints, cut_variables);
-
-  // Select a variable to split on using inclusion probabilities
-  random.SetInclusionWeights(variable_inclusion_prob); // Update weights based on probabilities
-  size_t split_var = random.discrete(); // Draw the variable index to split on
-
-  // Determine the range of cutpoints for the selected variable
-  int lower_bound_index = 0;
-  int upper_bound_index = cutpoints.values[split_var].size() - 1;
-
-  // Check if the selected variable can actually be split
-  if (!std::binary_search(cut_variables.begin(), cut_variables.end(), split_var)) {
-    // If the selected variable cannot be split, use the cutpoint of the closest ancestor
-    cut_val = g_node->FindSameCut(split_var);
-  } else {
-    // If the variable is good for splitting, select a random cutpoint within the range
-    g_node->PossibleCuts(split_var, &lower_bound_index, &upper_bound_index);
-    cut_val = lower_bound_index + 
-        floor(random.uniform() * (upper_bound_index - lower_bound_index + 1));
-  }
-
-  // Calculate necessary probabilities for the Metropolis-Hastings acceptance ratio
-  double prob_pick_bottom_cur = 1.0 / leaves.size(); // Probability of choosing the node for splitting
-  size_t depth_cur_node = g_node->NodeDepth();
-  double prior_grow_cur_node = tree_prior.base / pow(1.0 + depth_cur_node, tree_prior.power); // Prior probability for growth
-
-  double prior_grow_left_child, prior_grow_right_child; // Prior probabilities for the left and right child nodes
-  if (cut_variables.size() > 1) {
-    // If multiple variables can be split, assign prior probabilities
-    prior_grow_left_child = tree_prior.base / pow(1.0 + depth_cur_node + 1.0, tree_prior.power); // Left child
-    prior_grow_right_child = prior_grow_left_child; // Same for right child
-  } else {
-    // If only one variable is good for splitting, adjust probabilities based on cutpoint range
-    prior_grow_left_child = ((int)(cut_val - 1) < lower_bound_index) ? 
-           0.0 : tree_prior.base / pow(1.0 + depth_cur_node + 1.0, tree_prior.power);
-    prior_grow_right_child = (upper_bound_index < (int)(cut_val + 1)) ? 
-           0.0 : tree_prior.base / pow(1.0 + depth_cur_node + 1.0, tree_prior.power);
-  }
-
-  // Calculate the overall probability of the proposed operation
-  double prob_death_proposal_new = (leaves.size() > 1 || (prior_grow_right_child != 0 || prior_grow_left_child != 0)) ? 
-               1.0 - tree_prior.p_GROW : 1.0;
-  double prob_pick_nog_new = (g_node->GetParent() == nullptr) ? 1.0 : 
-                 (g_node->GetParent()->IsNog() ? 1.0 / tree.NumberOfNogs() : 
-                  1.0 / (tree.NumberOfNogs() + 1.0));
-
-  double tree_ratio = (prior_grow_cur_node * (1.0 - prior_grow_left_child) * (1.0 - prior_grow_right_child) * prob_death_proposal_new * prob_pick_nog_new) / 
-              ((1.0 - prior_grow_cur_node) * prob_pick_bottom_cur * prob_birth_proposal_cur);
-
-  // Compute sufficient statistics for the proposed child nodes
-  size_t left_count, right_count; // Counts of observations in proposed nodes
-  double left_residual, right_residual; // Sums of residuals in proposed nodes
-  SufficientStatistics(tree, g_node, split_var, cut_val, cutpoints, data, left_count, 
-                       left_residual, right_count, right_residual);
-
-  // Calculate the acceptance ratio (alpha) for the Metropolis-Hastings step
-  double alpha = 0.0, log_alpha = 0.0;
-  if ((left_count >= 5) && (right_count >= 5)) {  // Minimum node size requirement
-    double lhl = LogPostLikelihood(left_count, left_residual, sigma, tree_prior.eta);
-    double lhr = LogPostLikelihood(right_count, right_residual, sigma, tree_prior.eta);
-    double lht = LogPostLikelihood(left_count + right_count, 
-                                   left_residual + right_residual, 
-                                   sigma, tree_prior.eta);
-    log_alpha = log(tree_ratio) + (lhl + lhr - lht) + log(sigma);
-    log_alpha = std::min(0.0, log_alpha); // Ensure log_alpha does not exceed 0
-    alpha = exp(log_alpha);
-  }
-
-  // Metropolis-Hastings acceptance step
-  Parameters par_left(g_node->GetParameters()), par_right(g_node->GetParameters());
-  if (alpha > 0 && log(random.uniform()) < log_alpha) {
-
-    // If accepted, draw new mu values for the left and right nodes
-    par_left.SetParameters(0, 
-        DrawMuOneLeave(left_count, left_residual, tree_prior.eta, sigma, random));
-    par_right.SetParameters(0, 
-        DrawMuOneLeave(right_count, right_residual, tree_prior.eta, sigma, random));
-    
-    // Grow the tree with the new child nodes
-    tree.GrowChildren(g_node, split_var, cut_val, par_left, par_right);
-    variable_inclusion_count[split_var]++;
-    return true;  // Grow step accepted
-  } else {
-    return false; // Grow step rejected
-  }
-}
-
-*/
-
 bool Grow(Tree& tree,
           Cutpoints& cutpoints,
           Data& data,
@@ -202,16 +94,9 @@ bool Grow(Tree& tree,
     }
   }
 
-  double PDy;
-  if (goodbots.size() > 1) {
-    PDy = 1.0 - tree_prior.p_GROW;
-  } else {
-    if ((PGry == 0.0) && (PGly == 0.0)) {
-      PDy = 1.0;
-    } else {
-      PDy = 1.0 - tree_prior.p_GROW;
-    }
-  }
+  // Probability of a prune move in the new tree. There are change moves too, so
+  // this is p_PRUNE and not 1 - p_GROW (see ReversibleJump()).
+  double PDy = tree_prior.p_PRUNE;
 
   double Pnogy;
   Tree* nxp = nx->GetParent();
@@ -271,88 +156,6 @@ bool Grow(Tree& tree,
 }
 
 
-/*
-bool Prune(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior, 
-           const double& sigma, std::vector<size_t>& variable_inclusion_count, 
-           std::vector<double>& variable_inclusion_prob, 
-           ScaleMixture& scale_mixture, Random& random) {
-
-  // Calculate the probability of growing a tree at a good bottom node
-  std::vector<Tree*> leaves;  // Nodes available for splitting
-  double prob_birth_proposal_cur = GrowProbability(tree, cutpoints, tree_prior, leaves);
-
-  // Collect all NOG nodes (non-terminal nodes with both children being terminal)
-  std::vector<Tree*> nog_nodes;
-  tree.CollectNogs(nog_nodes);
-
-  // Randomly select one NOG node for pruning
-  size_t p_node_id = floor(random.uniform() * nog_nodes.size());
-  Tree* p_node = nog_nodes[p_node_id];
-
-  // Calculate probabilities needed for the Metropolis-Hastings acceptance ratio
-
-  // Probability that the selected NOG node would grow
-  double prior_grow_selected_node_new = tree_prior.base / pow(1.0 + p_node->NodeDepth(), 
-                                       tree_prior.power);
-
-  // Probabilities of growth for the left and right child nodes
-  double prior_grow_left_child_cur = ProbNodeGrows(*(p_node->GetLeft()), cutpoints, tree_prior);
-  double prior_grow_right_child_cur = ProbNodeGrows(*(p_node->GetRight()), cutpoints, tree_prior);
-
-  // Probability of proposing a birth move at the selected node
-  double prob_birth_new = (p_node->GetParent() == nullptr) ? 1.0 : tree_prior.p_GROW;
-
-  // Probability of choosing the selected NOG node as a bottom node to split on
-  int num_splittable_nodes = nog_nodes.size();
-  if (Splittable(*(p_node->GetLeft()), cutpoints)) --num_splittable_nodes;
-  if (Splittable(*(p_node->GetRight()), cutpoints)) --num_splittable_nodes;
-  ++num_splittable_nodes;  // Include the selected node itself as splittable
-  double prob_pick_bottom_new = 1.0 / num_splittable_nodes;
-
-  // Probability of a death move and selecting the chosen NOG node
-  double prob_death_cur = 1.0 - prob_birth_proposal_cur; // Probability of death move
-  double prob_pick_nog_cur = 1.0 / nog_nodes.size(); // Probability of choosing NOG node
-
-  // Calculate part of the Metropolis ratio from proposal and prior
-  double tree_ratio = ((1.0 - prior_grow_selected_node_new) * prob_birth_new * prob_pick_bottom_new) / 
-              (prior_grow_selected_node_new * (1.0 - prior_grow_left_child_cur) * (1.0 - prior_grow_right_child_cur) * prob_death_cur * prob_pick_nog_cur);
-
-  // Compute sufficient statistics for the left and right child nodes
-  size_t count_left, count_right;
-  double residual_left, residual_right;
-  SufficientStatistics(tree, p_node->GetLeft(), p_node->GetRight(), 
-                       cutpoints, data, count_left, residual_left, 
-                       count_right, residual_right);
-
-  // Calculate the log-likelihood ratio
-  double lhl = LogPostLikelihood(count_left, residual_left, sigma, 
-                                  tree_prior.eta);
-  double lhr = LogPostLikelihood(count_right, residual_right, sigma, 
-                                  tree_prior.eta);
-  double lht = LogPostLikelihood(count_left + count_right, 
-                                  residual_left + residual_right, 
-                                  sigma, tree_prior.eta);
-  double log_likelihood_ratio = lht - lhl - lhr - log(sigma);
-
-  // Calculate the acceptance ratio (alpha)
-  double log_alpha = log(tree_ratio) + log_likelihood_ratio;
-  log_alpha = std::min(0.0, log_alpha); // Ensure log_alpha does not exceed 0
-
-  // Perform the Metropolis-Hastings acceptance step
-  if (log(random.uniform()) < log_alpha) {
-    Parameters par(tree.GetParameters());
-    par.SetParameters(0, DrawMuOneLeave(count_left + count_right, 
-                                         residual_left + residual_right, 
-                                         tree_prior.eta, sigma, random));
-    variable_inclusion_count[p_node->GetSplitVar()]--;
-    tree.KillChildren(p_node, par);
-    return true;  // Pruning accepted
-  } else {
-    return false; // Pruning rejected
-  }
-}
-*/
-
 bool Prune(Tree& tree,
            Cutpoints& cutpoints,
            Data& data,
@@ -363,9 +166,9 @@ bool Prune(Tree& tree,
            ScaleMixture& scale_mixture,
            Random& random) {
 
-  // goodbots and PBx for current tree
+  // splittable leaves of the current tree
   std::vector<Tree*> goodbots;
-  double PBx = GrowProbability(tree, cutpoints, tree_prior, goodbots);
+  GrowProbability(tree, cutpoints, tree_prior, goodbots);
 
   // collect nog nodes
   std::vector<Tree*> nogs;
@@ -392,7 +195,7 @@ bool Prune(Tree& tree,
     (nx->GetParent() == nullptr) ? 1.0 : tree_prior.p_GROW;
 
   // number of splittable nodes in new tree (after prune)
-  int nsplittable = static_cast<int>(nogs.size());
+  int nsplittable = static_cast<int>(goodbots.size());
   if (Splittable(*(nx->GetLeft()), cutpoints))  nsplittable--;
   if (Splittable(*(nx->GetRight()), cutpoints)) nsplittable--;
   nsplittable++;  // add nx itself
@@ -400,7 +203,7 @@ bool Prune(Tree& tree,
   double Pbot_new = 1.0 / static_cast<double>(nsplittable);
 
   // death probability and choosing this nog in current tree
-  double PD_cur = 1.0 - PBx;
+  double PD_cur = tree_prior.p_PRUNE;
   double Pnog_cur = 1.0 / static_cast<double>(nogs.size());
 
   double tree_ratio =
@@ -437,6 +240,39 @@ bool Prune(Tree& tree,
     return true;
   }
   return false;
+}
+
+
+// Tree-prior ratio of a change move, on the log scale. The move gives the
+// node `node`, whose children are leaves, a new split variable and cutpoint.
+// A leaf that can still split has the factor 1 - p in the tree prior; a leaf
+// with no cutpoint left on any variable has none. A change of the cut can turn
+// one into the other for the two children. The grow moves count this when they
+// make the children, and the prune moves through Splittable().
+// The split variable and the cutpoint are drawn from the same distribution in
+// the prior and in the proposal, so they need no term.
+//   other_variable: a second variable can be split at `node`, so both children
+//     can split whatever the cut.
+//   proposed_cut, lower_bound_index, upper_bound_index: the proposed cutpoint
+//     and the range of cutpoints of its variable at `node`.
+static double LogTreeRatio_CHANGE(Tree* node, const TreePrior& tree_prior,
+                                  Cutpoints& cutpoints, bool other_variable,
+                                  int proposed_cut, int lower_bound_index,
+                                  int upper_bound_index) {
+
+  // Children that can split after the change, and now
+  int splittable_proposed =
+      static_cast<int>(other_variable || (proposed_cut > lower_bound_index)) +
+      static_cast<int>(other_variable || (proposed_cut < upper_bound_index));
+  int splittable_current =
+      static_cast<int>(Splittable(*node->GetLeft(), cutpoints)) +
+      static_cast<int>(Splittable(*node->GetRight(), cutpoints));
+  if (splittable_proposed == splittable_current) return 0.0;
+
+  // Probability that a child splits, at one level below `node`
+  double p_child = tree_prior.base /
+      std::pow(2.0 + static_cast<double>(node->NodeDepth()), tree_prior.power);
+  return (splittable_proposed - splittable_current) * std::log(1.0 - p_child);
 }
 
 
@@ -495,8 +331,21 @@ bool Change(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior,
   double residual_left_proposed, residual_right_proposed; // Weighted sums for proposed nodes
   SufficientStatistics(tree, c_node, proposed_split_var, proposed_cut_val, 
                        cutpoints, data, count_left_proposed, 
-                       residual_left_proposed, count_right_proposed, 
+                       residual_left_proposed, count_right_proposed,
                        residual_right_proposed);
+
+  // Minimum node size, as in Grow(), which uses the same counts. Without it a
+  // change could leave a leaf that the grow move can never make; the two moves
+  // would then not target the same trees. A variable without a cutpoint left
+  // at this node gets the cut of an ancestor, so one child is empty: that
+  // proposal is rejected here as well.
+  if ((count_left_proposed < 5.0) || (count_right_proposed < 5.0)) return false;
+
+  // Tree prior: a child that can split before the change and not after it, or
+  // the reverse
+  double log_tree_ratio = LogTreeRatio_CHANGE(
+      c_node, tree_prior, cutpoints, variables.size() > 1,
+      static_cast<int>(proposed_cut_val), lower_bound_index, upper_bound_index);
 
   // Compute log-likelihood ratios for the proposed state
   double log_lik_left_proposed = LogPostLikelihood(count_left_proposed, 
@@ -507,7 +356,8 @@ bool Change(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior,
                                                      sigma, tree_prior.eta);
 
   // Calculate the acceptance ratio (alpha) for the Metropolis-Hastings step
-  double log_alpha = log_lik_left_proposed + log_lik_right_proposed - 
+  double log_alpha = log_tree_ratio +
+                     log_lik_left_proposed + log_lik_right_proposed -
                      (log_lik_left_current + log_lik_right_current);
   log_alpha = std::min(0.0, log_alpha); // Ensure log_alpha does not exceed 0
 
@@ -551,31 +401,47 @@ bool RJ_Grow(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior
   GetSplittableVariables(*g_node, cutpoints, cut_variables);
 
   // The leaf is drawn from all leaves (matching the move ratio), so it may have
-  // no cutpoints left on any variable. The change move has no minimum node
-  // size, so it can push a cut to the edge of its range and leave such a leaf.
-  // This is easy to reach with a single covariate (e.g. one column in
-  // X_train_treat) or with only low-cardinality covariates.
+  // no cutpoints left on any variable: a cut at the edge of its range leaves
+  // such a leaf. This is easy to reach with a single covariate (e.g. one column
+  // in X_train_treat) or with only low-cardinality covariates.
   // The proposal is then a null move: reject it.
   if (cut_variables.empty()) return false;
 
-  // Use inclusion probabilities to select a variable for splitting
-  random.SetInclusionWeights(variable_inclusion_prob);
+  // Draw the split variable uniformly from the variables that can be split
   size_t variable_index = floor(random.uniform() * cut_variables.size());
   size_t split_var = cut_variables[variable_index]; // The proposed variable to split on
 
-  // Determine the range of cutpoints for the selected variable
+  // Determine the range of cutpoints for the selected variable. Only the
+  // cutpoints that are still available at this leaf are proposed: an ancestor
+  // that splits on the same variable narrows the range. The tree prior draws
+  // the cutpoint uniformly from this range, so its probability cancels against
+  // the proposal and the acceptance ratio needs no term for it. The change move
+  // and the conjugate engine draw from the same range.
   int lower_bound_index = 0;
   int upper_bound_index = cutpoints.values[split_var].size() - 1;
+  g_node->PossibleCuts(split_var, &lower_bound_index, &upper_bound_index);
 
   // Draw a cutpoint for the proposed variable
   cut_val = lower_bound_index + 
       floor(random.uniform() * (upper_bound_index - lower_bound_index + 1));
 
+  // Whether each new leaf could split again. With a second splittable variable
+  // both can. Otherwise it depends on the cutpoints of split_var that are left
+  // on either side of the cut. This is what Splittable() returns for the new
+  // leaves once they exist, which the prune move uses.
+  bool other_variable = cut_variables.size() > 1;
+  bool left_splittable = other_variable || 
+      (static_cast<int>(cut_val) > lower_bound_index);
+  bool right_splittable = other_variable || 
+      (static_cast<int>(cut_val) < upper_bound_index);
+
   // Compute sufficient statistics for the proposed split
   double left_count, right_count;  // Effective counts for the left and right child nodes
   double left_residual, right_residual; // Weighted sums of outcomes for proposed nodes
+  size_t left_n, right_n;          // Numbers of observations in the proposed nodes
   SufficientStatistics(tree, g_node, split_var, cut_val, cutpoints, data, left_count,
-                       left_residual, right_count, right_residual);
+                       left_residual, right_count, right_residual,
+                       &left_n, &right_n);
 
   // Initialize parameters for the proposed child nodes
   Parameters par_left(g_node->GetParameters()),
@@ -583,7 +449,7 @@ bool RJ_Grow(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior
 
   // Calculate the acceptance ratio (alpha) based on sufficient statistics
   double alpha = 0.0, log_alpha = 0.0;
-  if ((left_count >= 5.0) && (right_count >= 5.0)) {  // Ensure minimum node size
+  if ((left_n >= 5) && (right_n >= 5)) {  // Minimum node size, in observations
     size_t depth = g_node->NodeDepth(); // Depth of the selected node
     double grow_prob = (g_node->GetParent() == nullptr) ? 
                        1.0 : tree_prior.p_GROW;
@@ -611,8 +477,9 @@ bool RJ_Grow(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prior
 
     // Calculate the log move ratio and tree ratio for GROW move
     double log_move_ratio = LogMoveRatio(number_of_nogs, number_of_leaves, 
-                                          grow_prob, tree_prior.p_PRUNE);
-    double log_tree_ratio = LogTreeRatio_GROW(depth, tree_prior);
+                                          tree_prior.p_PRUNE, grow_prob);
+    double log_tree_ratio = LogTreeRatio_GROW(depth, tree_prior, 
+                                              left_splittable, right_splittable);
     
     // Calculate the prior ratio based on the new parameters
     double log_prior_ratio = scale_mixture.LogPrior(par_left, 
@@ -710,15 +577,17 @@ bool RJ_Prune(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_prio
         global_parameters, left_residual + right_residual, 
         left_count + right_count, sigma, omega);
 
-  // Compute the probability that the selected node will grow
-  double grow_prob = (p_node == nullptr) ? 1.0 : tree_prior.p_GROW;
+  // Probability of a grow move in the pruned tree. Pruning the root gives a
+  // stump, which can only grow.
+  double grow_prob = (p_node->GetParent() == nullptr) ? 1.0 : tree_prior.p_GROW;
 
-  // Compute the move ratio and tree ratio for the pruning operation
+  // Compute the move ratio and tree ratio for the pruning operation. The reverse
+  // grow move selects a leaf of the pruned tree, which has one leaf less.
   size_t number_of_nogs = tree.NumberOfNogs();
-  size_t number_of_leaves = tree.NumberOfLeaves();
+  size_t number_of_leaves = tree.NumberOfLeaves() - 1;
 
   double log_move_ratio = -LogMoveRatio(number_of_nogs, number_of_leaves, 
-                                         grow_prob, tree_prior.p_PRUNE);
+                                         tree_prior.p_PRUNE, grow_prob);
   double log_tree_ratio = LogTreeRatio_PRUNE(p_node, tree_prior, cutpoints);
 
   // Calculate the acceptance ratio (alpha)
@@ -802,10 +671,25 @@ bool RJ_Change(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_pri
   // Compute sufficient statistics for the proposed split
   double count_left_proposed, count_right_proposed; // Effective counts for proposed nodes
   double residual_left_proposed, residual_right_proposed; // Weighted sums for proposed nodes
-  SufficientStatistics(tree, c_node, proposed_split_var, proposed_cut_val, 
-                       cutpoints, data, count_left_proposed, 
-                       residual_left_proposed, count_right_proposed, 
-                       residual_right_proposed);
+  size_t n_left_proposed, n_right_proposed; // Numbers of observations in the proposed nodes
+  SufficientStatistics(tree, c_node, proposed_split_var, proposed_cut_val,
+                       cutpoints, data, count_left_proposed,
+                       residual_left_proposed, count_right_proposed,
+                       residual_right_proposed,
+                       &n_left_proposed, &n_right_proposed);
+
+  // Minimum node size, in observations, as in the grow move. Without it a
+  // change could leave a leaf with fewer than five observations, which the grow
+  // move can never make; the two moves would then not target the same trees.
+  // A variable without a cutpoint left at this node gets the cut of an
+  // ancestor, so one child is empty: that proposal is rejected here as well.
+  if ((n_left_proposed < 5) || (n_right_proposed < 5)) return false;
+
+  // Tree prior: a child that can split before the change and not after it, or
+  // the reverse
+  double log_tree_ratio = LogTreeRatio_CHANGE(
+      c_node, tree_prior, cutpoints, variables.size() > 1,
+      static_cast<int>(proposed_cut_val), lower_bound_index, upper_bound_index);
 
   // Initialize parameters for the proposed child nodes
   Parameters par_left(global_parameters), par_right(global_parameters);
@@ -833,7 +717,8 @@ bool RJ_Change(Tree& tree, Cutpoints& cutpoints, Data& data, TreePrior& tree_pri
         residual_right_proposed, count_right_proposed, sigma, omega);
 
   // Calculate the acceptance ratio (alpha) for the Metropolis-Hastings step
-  double log_alpha = log_lik_new + prior_new - proposed_density_new - 
+  double log_alpha = log_tree_ratio +
+                     log_lik_new + prior_new - proposed_density_new -
                      (log_lik_current + prior_current - proposed_density_current);
   log_alpha = std::min(0.0, log_alpha); // Ensure log_alpha does not exceed 0
 

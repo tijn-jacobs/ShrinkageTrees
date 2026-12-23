@@ -30,7 +30,8 @@ SurvivalShrinkageBCF(
 )
 }
 \arguments{
-\item{time}{Outcome vector of (non-negative) survival times. Required for
+\item{time}{Outcome vector of survival times (strictly positive when
+\code{timescale = "time"}). Required for
 right-censored outcomes; set to \code{NULL} when using interval censoring.}
 
 \item{status}{Event indicator (1 = event, 0 = censored). Required for
@@ -41,7 +42,8 @@ right-censored outcomes; derived automatically for interval censoring.}
 \item{treatment}{Treatment indicator (0/1) for training data.}
 
 \item{timescale}{Either \code{"time"} (log-transform internally) or
-\code{"log"} (already log-transformed).}
+\code{"log"} (already log-transformed). This only describes the input: all
+results are on the log-time scale.}
 
 \item{propensity}{Optional vector of propensity scores. If provided,
 it is appended to the control forest design matrix. Required when
@@ -134,6 +136,11 @@ in the control forest.
 The Dirichlet prior follows the sparse splitting framework of Linero (2018),
 where splitting probabilities are governed by a Beta-Dirichlet hierarchy.
 The sparsity level is controlled by \code{a_dir} and \code{b_dir}.
+
+The prior standard deviation of the treatment effect \eqn{\tau(x)} is
+\eqn{1 / 0.674 = 1.48} times the estimated standard deviation of the log
+times, as in \code{\link{SurvivalBCF}}. Up to version 2.1.2 it was 1.48
+on the log-time scale for any data.
 
 Survival outcomes are modeled using an AFT formulation with censoring
 handled via data augmentation. Both right-censored and interval-censored

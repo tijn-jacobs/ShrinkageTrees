@@ -23,8 +23,6 @@
 //   and data structures to null or empty values.
 // - Parameterized constructor allows setting the number of trees (m) at the time 
 //   of instantiation.
-// - Copy constructor ensures deep copying of dynamically allocated memory, such as 
-//   predictions, residual, and temporary_fit arrays.
 // - Destructor ensures proper memory management by freeing any allocated memory.
 
 // Core methods include:
@@ -53,7 +51,7 @@
 #define GUARD_Forest_h
 
 #include <vector>
-using std::vector; // DOUBLE?!?!?
+using std::vector;
 
 #include "TreeModifications.h"
 
@@ -113,7 +111,6 @@ public:
   // Setters and Getters
   void SetUpForest(size_t p, size_t n, double *x, double *y, int *nc,
                   double omega);
-  void SetTreePrior(TreePrior& _tree_prior);
   void SetTreePrior(double _base, double _power, double _eta, double _p_GROW, 
                     double _p_PRUNE);
   std::vector<size_t>& GetVariableInclusionCount();

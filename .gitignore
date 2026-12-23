@@ -2,7 +2,6 @@
 **/.RData
 **/.Rhistory
 **/.Rapp.history
-/.Rbuildignore
 .Rproj.user/
 .Ruserdata
 .Renviron
@@ -16,3 +15,12 @@
 src/*.o
 src/*.so
 src/*.dll
+vignettes/*.html
+vignettes/*.R
+vignettes/*.knit.md
+vignettes/*_files/
+vignettes/.build.timestamp
+
+# Local only: not in the paper
+/simulations/r-journal-paper/sensitivity-k/
+/simulations/r-journal-paper/outputs/benchmark-2.1.0/

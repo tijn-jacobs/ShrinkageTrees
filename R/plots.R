@@ -21,11 +21,19 @@
   )
 }
 
-# Extract feature names from a matrix, falling back to X1, X2, ...
-.feature_names <- function(mat) {
-  nms <- colnames(mat)
-  if (is.null(nms)) nms <- paste0("X", seq_len(ncol(mat)))
-  nms
+# Extract feature names from a matrix, falling back to X1, X2, ... for missing
+# and blank names (see .clean_names())
+.feature_names <- function(mat) .clean_names(colnames(mat), ncol(mat))
+
+# The trace and density plots show the posterior draws of sigma
+.check_sigma_draws <- function(x) {
+  if (identical(x$outcome_type, "binary"))
+    stop("A binary outcome has no sigma, so there is no trace or density ",
+         "plot.", call. = FALSE)
+  if (isTRUE(x$preprocess$sigma_known))
+    stop("sigma was fixed by the user, so there are no posterior draws to ",
+         "plot.", call. = FALSE)
+  invisible(NULL)
 }
 
 # Build a top-n variable importance plot from a split_probs matrix.
@@ -106,40 +114,32 @@
 # Returns a data.frame with columns: time, surv_mean, surv_lower, surv_upper, obs_id
 .survival_curves <- function(x, obs, t_grid, level) {
 
+  .check_level(level)
+
   if (!x$outcome_type %in% c("right-censored", "interval-censored"))
     stop("Survival curve plot requires a survival outcome type.", call. = FALSE)
 
   alpha     <- (1 - level) / 2
-  sigma_hat <- x$preprocess$sigma_hat
   has_samples <- isTRUE(x$mcmc$store_posterior_sample) &&
                  !is.null(x$train_predictions_sample)
 
-  # Posterior sigma on the log-time scale, one value per draw. A sampled
-  # sigma is stored on the standardized scale; a fixed sigma was given on the
-  # log-time scale and is stored once, so repeat it.
+  # Posterior sigma on the log-time scale, one value per draw. A fixed sigma is
+  # stored once per chain, so repeat the value the user gave.
   if (isTRUE(x$preprocess$sigma_known)) {
     n_draws <- if (has_samples) {
       nrow(x$train_predictions_sample)
     } else {
       x$mcmc$N_post * (if (is.null(x$mcmc$n_chains)) 1 else x$mcmc$n_chains)
     }
-    sigma_log <- rep(sigma_hat, n_draws)
+    sigma_log <- rep(x$preprocess$sigma_hat, n_draws)
   } else {
-    sigma_log <- x$sigma * sigma_hat
+    sigma_log <- x$sigma
   }
   N_post <- length(sigma_log)
 
-  # Reconstruct log-scale mu: y_train stores log-times for both timescale values
-  if (has_samples) {
-    mu_matrix <- if (x$timescale == "time")
-      log(x$train_predictions_sample)  # N_post x n_train
-    else
-      x$train_predictions_sample
-  }
-  mu_mean <- if (x$timescale == "time")
-    log(x$train_predictions)           # n_train vector
-  else
-    x$train_predictions
+  # Predictions and y_train are stored on the log-time scale
+  if (has_samples) mu_matrix <- x$train_predictions_sample  # N_post x n_train
+  mu_mean <- x$train_predictions                            # n_train vector
 
   # Auto-generate time grid on original time scale
   if (is.null(t_grid)) {
@@ -207,9 +207,11 @@
 
 
 # Compute posterior predictive survival curves for a ShrinkageTreesPrediction.
-# predictions_sample: N_post x n matrix, sigma: N_post vector, both on log-time
-# scale if timescale == "time".
+# predictions_sample: N_post x n matrix, sigma: N_post vector, both on the
+# log-time scale.
 .survival_curves_pred <- function(x, obs, t_grid, level) {
+
+  .check_level(level)
 
   if (!x$outcome_type %in% c("right-censored", "interval-censored"))
     stop("Survival curve plot requires a survival outcome type.", call. = FALSE)
@@ -223,16 +225,13 @@
   N_post    <- length(sigma_log)
 
   # Log-scale mu matrix (N_post x n)
-  mu_matrix <- if (x$timescale == "time")
-    log(x$predictions_sample)
-  else
-    x$predictions_sample
+  mu_matrix <- x$predictions_sample
 
   n_obs <- ncol(mu_matrix)
 
   # Auto-generate time grid on original time scale
   if (is.null(t_grid)) {
-    orig_preds <- if (x$timescale == "time") x$mean else exp(x$mean)
+    orig_preds <- exp(x$mean)
     t_lo  <- max(min(orig_preds) * 0.2, 1e-6)
     t_hi  <- max(orig_preds) * 3
     t_grid <- seq(t_lo, t_hi, length.out = 200)
@@ -369,7 +368,8 @@
 #'     \strong{Individual curves} (\code{obs = c(1, 5, ...)}):
 #'     one curve per selected training observation with its own credible band.
 #'     Set \code{km = TRUE} to overlay the Kaplan--Meier estimate as a
-#'     non-parametric reference (population-averaged plot only).}
+#'     non-parametric reference (population-averaged plot only). For
+#'     interval-censored outcomes this is the Turnbull estimate.}
 #'   }
 #' @param n_vi Integer; number of top variables to display when
 #'   \code{type = "vi"}. Default \code{10}.
@@ -444,10 +444,18 @@ plot.ShrinkageTrees <- function(x,
         warning("Package 'survival' needed for KM overlay. Skipping.",
                 call. = FALSE)
       } else {
-        orig_times <- exp(x$data$y_train)
-        km_fit <- survival::survfit(
-          survival::Surv(orig_times, x$data$status_train) ~ 1
-        )
+        surv_obj <- if (x$outcome_type == "interval-censored") {
+          # y_train holds interval midpoints here, so use the bounds. The right
+          # bound of a right-censored row is stored as its left bound.
+          right      <- x$data$right_time_train
+          right_open <- x$data$status_train == 0 & x$data$ic_indicator_train == 0
+          right[right_open] <- NA
+          survival::Surv(exp(x$data$left_time_train), exp(right),
+                         type = "interval2")
+        } else {
+          survival::Surv(exp(x$data$y_train), x$data$status_train)
+        }
+        km_fit  <- survival::survfit(surv_obj ~ 1)
         km_data <- data.frame(time = km_fit$time, surv = km_fit$surv)
       }
     }
@@ -460,9 +468,11 @@ plot.ShrinkageTrees <- function(x,
   N_post <- x$mcmc$N_post
 
   if (type == "trace") {
+    .check_sigma_draws(x)
     .trace_plot(x$sigma, "sigma", N_post, n_ch, ...)
 
   } else if (type == "density") {
+    .check_sigma_draws(x)
     .density_plot(x$sigma, "sigma", N_post, n_ch, ...)
 
   } else {
@@ -556,10 +566,12 @@ plot.CausalShrinkageForest <- function(x,
 
   # -- Sigma trace / density --------------------------------------------------
   if (type == "trace") {
+    .check_sigma_draws(x)
     return(.trace_plot(x$sigma, "sigma", N_post, n_ch, ...))
   }
 
   if (type == "density") {
+    .check_sigma_draws(x)
     return(.density_plot(x$sigma, "sigma", N_post, n_ch, ...))
   }
 

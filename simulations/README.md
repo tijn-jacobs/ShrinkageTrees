@@ -18,9 +18,8 @@ Simulations for the software paper:
   (Section 4.4): three priors, `p` in {50, 500, 5000}, 1000 replicates.
 - `benchmark_timings.R` -- the wall-clock timing benchmark (Section 5.5).
 
-All three require **ShrinkageTrees >= 2.1.0** and check the version on startup.
-Earlier releases contain two defects in the horseshoe global update and use a
-different default for `k`; see `NEWS.md`.
+All require **ShrinkageTrees >= 2.2.0** and check the version on startup. Earlier
+releases contain errors in the samplers; see `NEWS.md`.
 
 ## `bayesian-analysis-paper/`
 

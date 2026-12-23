@@ -1,3 +1,101 @@
+# ShrinkageTrees 2.2.0
+
+## Breaking changes
+
+- Survival results are now always on the log-time scale. `timescale` only
+  describes the input. Remove any `log()` around predictions, and refit saved
+  models before `predict()` or `plot()`.
+- `fit$sigma` is now on the scale of the outcome for every model and prior.
+- `ovarian` and `ovarian_truth`: the treatment and outcomes were simulated again,
+  with a stronger signal. The covariates did not change. The attributes
+  `active_prog` and `active_tau` now hold column names. `year_of_diagnosis` is
+  now documented as simulated.
+
+## Changed results
+
+Results of earlier versions cannot be reproduced.
+
+- Horseshoe and half-Cauchy priors, including `HorseTrees()` and
+  `CausalHorseForest()`: fixed four errors in the sampler. They were in the
+  likelihood of the tree moves, the draws of the step heights, the change move,
+  and the acceptance ratios of the grow and prune moves.
+- Horseshoe and half-Cauchy priors: the grow move now draws the cut from the cut
+  points that are still available at the leaf, as the change move and the other
+  priors do. It drew from all cut points of the covariate, which made a second
+  split on the same covariate too rare. A new leaf that cannot split no longer
+  counts in the acceptance ratio of the grow move.
+- The change move now needs five observations in each leaf, as the grow move
+  does. It could leave a leaf with fewer. It also no longer counts a leaf that
+  cannot split after the change. This changes fits with the horseshoe and
+  half-Cauchy priors, and fits of a binary outcome with the standard prior.
+- The prior of `sigma`, and a `sigma` given by the user, were on the wrong scale
+  in several models.
+- Dirichlet prior: `theta` is now sampled, as documented, so `a_dirichlet`,
+  `b_dirichlet` and `rho_dirichlet` now have an effect.
+- `SurvivalBCF()` and `SurvivalShrinkageBCF()`: the prior scales of both forests
+  now follow the data and do not depend on the time unit. The prior standard
+  deviation of the treatment effect is 1.48 times the standard deviation of the
+  log times.
+- Causal fits: the control forest now uses the current censored times, a leaf of
+  the treatment forest needs five observations instead of 20, and
+  `delayed_proposal` is no longer set to 0 when the two forests have different
+  priors.
+- Binary outcomes: the offset `qnorm(mean(y))` is now included, and the
+  probabilities are posterior means. For `prior_type = "standard"` the
+  acceptance ratios and the variance of the step heights were corrected.
+- Censored event times are now drawn within their bounds.
+- Multi-chain fits are now reproducible with `set.seed()`.
+- `CausalHorseForest()` and the horseshoe default of `CausalShrinkageForest()`:
+  the default `k` is now 1, as for the prediction models (it was 1.5). A
+  sensitivity analysis supports values from 0.5 to 1.5 for all models; with 1.5
+  the treatment effects were less accurate. See the "Choosing k" section of the
+  vignette.
+
+## Other fixes
+
+- `predict()` for causal fits: `total` is now right for every
+  `treatment_coding` (new argument `propensity` for `"adaptive"`), and `sigma`
+  is sampled.
+- Multi-chain fits with `treatment_coding = "invariant"` keep `b0` and `b1` of
+  all chains.
+- `summary()` works for a fixed `sigma`, `plot(type = "survival", km = TRUE)`
+  shows the Turnbull estimate for interval-censored outcomes, and `N_burn = 0`
+  works.
+- Clear errors for event times of zero with `timescale = "time"`, missing or no
+  covariates, a binary outcome with one class or the Dirichlet prior, and
+  `delayed_proposal = 0` with the horseshoe or half-Cauchy prior.
+- Censored outcomes are centred in base R if `survreg()` fails.
+- Binary outcomes: `acceptance_ratio` now covers the kept iterations only, as
+  for the other models. It included the burn-in.
+- `print()` for `summary()` objects no longer shows the variable importance by
+  default. Use `variable_importance = TRUE`. It now shows the names of the
+  covariates, fits the console width, and says what the values are: shares of
+  splits, or posterior inclusion probabilities with the Dirichlet prior (the share
+  of draws in which a covariate is used in at least one split).
+- More input checks. These now give a clear error: missing or infinite values
+  in the outcome, `status` or the interval bounds; covariates that are not
+  numeric; a misspelled `timescale` (it was read as `"log"`); `p_grow` and
+  `p_prune` that sum to more than 1; `N_post` below 1; and a `level` outside
+  (0, 1).
+- Causal fits with test data: `propensity_test` must have one value per test
+  row (a shorter vector was read past its end), and `X_test_control` and
+  `X_test_treat` must be given together. With `treatment_coding = "adaptive"`
+  and no `propensity_test`, a warning says that 0.5 is used.
+- Variable importance and `posterior_projection()` now work when `propensity`
+  is given and the covariates have no column names.
+- `global_parameters_control` and `global_parameters_treat` now hold the kept
+  draws of all chains, in the unit of the outcome, and are documented.
+- A chain that fails on another core now stops the fit with its own message.
+- `SurvivalBCF()` and `SurvivalShrinkageBCF()` accept one covariate given as a
+  vector.
+- `plot(type = "trace")` and `plot(type = "density")` give a clear error for a
+  fixed `sigma` and for binary outcomes.
+- A running fit can be interrupted.
+- `summary()` works for a fit with one posterior draw.
+- Clear errors for data without rows, for a `sigma` that is not a single
+  positive number, and for an outcome that does not vary (its scale cannot be
+  estimated; give `sigma`).
+
 # ShrinkageTrees 2.1.2
 
 - Fixed a crash of the R session for the horseshoe and half-Cauchy priors when
@@ -88,6 +186,8 @@ causal range is higher because the treatment forest enters as `b * tau(x)` with
 `b = +/- 1/2`, halving its contribution to the response; measured on the scale
 of that contribution the two recommendations nearly coincide. `k` remains
 exposed on all four functions and is a natural target for cross-validation.
+(Revised in 2.2.0: the default is now 1 for all models, and the recommended
+range 0.5 to 1.5.)
 
 The `local_hp` / `global_hp` arguments are also no longer mandatory for
 `prior_type = "horseshoe"`; either may be supplied alone, with the other taking

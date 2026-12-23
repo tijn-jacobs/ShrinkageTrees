@@ -111,10 +111,17 @@ double GrowProbability(Tree& tree, Cutpoints& cutpoints, TreePrior& tree_prior,
 // 1. The number of observations in the left and right partitions (left_count, 
 //    right_count).
 // 2. The sum of residuals in the left and right partitions (left_sum, right_sum).
+// The target node is a leaf (grow move) or a node with two leaves as children
+// (change move). FindLeaf() only returns leaves, so for a change move the parent
+// of the leaf has to be checked as well.
 void SufficientStatistics(Tree& tree, Tree* target_node, size_t split_var,
                           size_t cut_val, Cutpoints& cutpoints, Data& data,
                           double& left_count, double& left_sum,
-                          double& right_count, double& right_sum) {
+                          double& right_count, double& right_sum,
+                          size_t* left_n, size_t* right_n) {
+
+  // Numbers of observations, whatever their weights
+  size_t n_left = 0, n_right = 0;
 
   // Reset the counts and sums for left and right partitions
   left_count = 0.0;
@@ -131,8 +138,9 @@ void SufficientStatistics(Tree& tree, Tree* target_node, size_t split_var,
     // Retrieve the current data row (covariates) from the dataset
     current_row = data.GetDataRow(i);
 
-    // Find the leaf node in the tree that this observation falls into
-    if (target_node == tree.FindLeaf(current_row, cutpoints)) {
+    // Check whether this observation falls into the target node
+    const Tree* leaf = tree.FindLeaf(current_row, cutpoints);
+    if (leaf == target_node || leaf->GetParent() == target_node) {
 
       // Get the value of the feature at the specified variable index
       double value_at_var = current_row[split_var];
@@ -145,18 +153,23 @@ void SufficientStatistics(Tree& tree, Tree* target_node, size_t split_var,
 
       // Determine if the data point falls to the left or right of the cutpoint
       if (value_at_var < cutpoint_value) {
+        ++n_left;
         left_count += w;
         left_sum += w * data.residual[i];
       } else {
+        ++n_right;
         right_count += w;
         right_sum += w * data.residual[i];
       }
     }
   }
+
+  if (left_n  != nullptr) *left_n  = n_left;
+  if (right_n != nullptr) *right_n = n_right;
 }
 
 
-// Compute the count (n) and sum of residuals (∑ res_i) for the left and right 
+// Compute the count (n) and sum of residuals (sum of res_i) for the left and right 
 // child nodes. This function differs from the previous similarly named function 
 // in that it specifically handles two child nodes (l and r) resulting from a 
 // split and computes the sufficient statistics for these two nodes based on the 
@@ -241,14 +254,14 @@ double ProbNodeGrows(Tree& tree, Cutpoints& cutpoints, TreePrior& tree_prior) {
 }
 
 //Helper functions to manage leaf_index_ during stats pass. Replaced old map-based approach.
-// Assigns 0..(leaves.size()-1) to each leaf’s leaf_index_.
+// Assigns 0..(leaves.size()-1) to the leaf_index_ of each leaf.
 static inline void AssignLeafIndices(std::vector<Tree*>& leaves) {
   for (size_t i = 0; i < leaves.size(); ++i) {
     leaves[i]->SetLeafIndex(i);
   }
 }
 
-// Clears the indices after we’re done (defensive).
+// Clears the indices afterwards (defensive).
 static inline void ClearLeafIndices(std::vector<Tree*>& leaves) {
   for (Tree* leaf : leaves) leaf->ResetLeafIndex();
 }
@@ -256,56 +269,6 @@ static inline void ClearLeafIndices(std::vector<Tree*>& leaves) {
 // Compute sufficient statistics for all bottom nodes in the tree. 
 // This method loops through all the data once, collecting the number of 
 // observations and the sum of residuals for each bottom node.
-/*
-void SufficientStatisticsAllLeaves(Tree& tree, Cutpoints& cutpoints, Data& data, 
-                                   std::vector<Tree*>& bottom_nodes, 
-                                   std::vector<size_t>& observation_count_vector, 
-                                   std::vector<double>& residual_sum_vector) {
-
-  // Pointer to the bottom node for the current observation
-  const Tree* current_bottom_node;
-
-  // Index into the vector of the current bottom node
-  size_t bottom_node_index;
-
-  // Placeholder for the current row of covariates
-  double* current_covariates;
-
-  // Clear the vector of bottom nodes and collect them from the tree
-  bottom_nodes.clear();
-  tree.CollectLeaves(bottom_nodes);
-
-  // Resize the observation count and residual sum vectors to match the number of 
-  // bottom nodes
-  size_t num_bottom_nodes = bottom_nodes.size();
-  observation_count_vector.resize(num_bottom_nodes);
-  residual_sum_vector.resize(num_bottom_nodes);
-
-  // Map to associate each bottom node with its index in the vector
-  std::map<const Tree*, size_t> bottom_node_map;
-  for (size_t i = 0; i < num_bottom_nodes; ++i) {
-    bottom_node_map[bottom_nodes[i]] = i;
-    observation_count_vector[i] = 0;
-    residual_sum_vector[i] = 0.0;
-  }
-
-  // Loop through all observations to collect sufficient statistics
-  for (size_t i = 0; i < data.GetN(); ++i) {
-    current_covariates = data.GetDataRow(i);
-
-    // Find the bottom node where the current observation falls
-    current_bottom_node = tree.FindLeaf(current_covariates, cutpoints);
-
-    // Get the index of the bottom node
-    bottom_node_index = bottom_node_map[current_bottom_node];
-
-    // Update the observation count and residual sum for this bottom node
-    ++(observation_count_vector[bottom_node_index]);
-    residual_sum_vector[bottom_node_index] += data.GetResidual(i);
-  }
-}
-*/
-
 void SufficientStatisticsAllLeaves(
     Tree& tree,
     Cutpoints& cutpoints,
@@ -536,7 +499,12 @@ double LogTreeRatio_PRUNE(Tree* node, const TreePrior& tree_prior,
 }
 
 // Tree ratio for the GROW move. Tree ratio for the PRUNE move is the inverse.
-double LogTreeRatio_GROW(size_t depth, const TreePrior& tree_prior) {
+// A new leaf that cannot split again stays a leaf with probability one, so it
+// contributes no factor (1 - p_depth+1). LogTreeRatio_PRUNE() does the same
+// through Splittable(); the two must agree, or grow and prune target different
+// tree priors.
+double LogTreeRatio_GROW(size_t depth, const TreePrior& tree_prior,
+                         bool left_splittable, bool right_splittable) {
   // Compute the common denominators
   double depth_power = std::pow(1.0 + depth, tree_prior.power);
   double depth_plus_1_power = std::pow(2.0 + depth, tree_prior.power);
@@ -548,15 +516,17 @@ double LogTreeRatio_GROW(size_t depth, const TreePrior& tree_prior) {
   // Log of p_depth
   double log_p_depth = std::log(p_depth);
 
-  // Log of (1 - p_depth+1)
+  // Log of (1 - p_depth+1), for a new leaf that can split again
   double log_one_minus_p_depth_plus_1 = std::log(1.0 - p_depth_plus_1);
+  double log_left = left_splittable ? log_one_minus_p_depth_plus_1 : 0.0;
+  double log_right = right_splittable ? log_one_minus_p_depth_plus_1 : 0.0;
 
   // Log of (1 - p_depth)
   double log_one_minus_p_depth = std::log(1.0 - p_depth);
 
   // Compute the log of the tree ratio
   double log_tree_ratio = log_p_depth + 
-                          2 * log_one_minus_p_depth_plus_1 - 
+                          (log_left + log_right) - 
                           log_one_minus_p_depth;
 
   return log_tree_ratio;

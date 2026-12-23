@@ -1,7 +1,7 @@
 ################################################################################
 # Timing benchmark for the ShrinkageTrees R Journal paper.
 #
-# Reproduces Figure "scaling" (Section 6.5): wall-clock seconds against sample
+# Reproduces Figure "scaling" (Section 5.5): wall-clock seconds against sample
 # size n for SurvivalBART(), SurvivalDART(), HorseTrees() and BART::mc.abart(),
 # with p and the MCMC settings held fixed.
 #
@@ -16,7 +16,7 @@
 #   benchmark_scaling.pdf   the figure used in the manuscript
 #
 # Timings are hardware dependent. The manuscript reports a 2024 MacBook Air
-# (Apple M3, 16 GB) running R 4.5.2, ShrinkageTrees 2.1.0 and BART 2.9.10.
+# (Apple M3, 16 GB) running R 4.5.2, ShrinkageTrees 2.2.0 and BART 2.9.10.
 # Absolute seconds will differ elsewhere; the relative ordering of the four
 # functions is the claim the figure supports. sessionInfo() is written to the
 # .rds so any rerun can be compared against the run behind the figure.
@@ -24,7 +24,7 @@
 
 library(ShrinkageTrees)
 
-stopifnot(utils::packageVersion("ShrinkageTrees") >= "2.1.0")
+stopifnot(utils::packageVersion("ShrinkageTrees") >= "2.2.0")
 has_bart <- requireNamespace("BART", quietly = TRUE)
 has_gg   <- requireNamespace("ggplot2", quietly = TRUE)
 if (!has_bart) message("BART not installed: the abart() comparison is skipped.")
@@ -32,7 +32,7 @@ if (!has_bart) message("BART not installed: the abart() comparison is skipped.")
 args  <- commandArgs(trailingOnly = TRUE)
 smoke <- "--smoke" %in% args
 
-# ── Settings (these are the values quoted in Section 6.5) ───────────────────
+# ── Settings (these are the values quoted in Section 5.5) ───────────────────
 base_seed <- 2026L
 p_fixed   <- 100L
 n_trees   <- 200L
@@ -65,14 +65,16 @@ fn_display <- c(SurvivalBART = "SurvivalBART()", SurvivalDART = "SurvivalDART()"
                 HorseTrees = "HorseTrees()", `BART::mc.abart` = "abart()")
 
 # raw: long-format timings, one row per fit (fn, n, seconds).
+# Median and quartiles, not mean and SD: a single replicate in which the
+# machine was busy (all four functions slow at once) otherwise dominates the
+# mean and SD of that point. No replicate is dropped.
 benchmark_summary <- function(raw) {
   ok <- raw[!is.na(raw$seconds), ]
-  agg_mean <- aggregate(seconds ~ fn + n, data = ok, FUN = mean)
-  agg_sd   <- aggregate(seconds ~ fn + n, data = ok, FUN = sd)
-  names(agg_mean)[3] <- "mean"
-  names(agg_sd)[3]   <- "sd"
-  agg <- merge(agg_mean, agg_sd, by = c("fn", "n"))
-  agg$sd[is.na(agg$sd)] <- 0
+  q  <- function(p) function(x) unname(stats::quantile(x, p))
+  agg <- aggregate(seconds ~ fn + n, data = ok, FUN = stats::median)
+  names(agg)[3] <- "median"
+  agg$lower <- aggregate(seconds ~ fn + n, data = ok, FUN = q(0.25))$seconds
+  agg$upper <- aggregate(seconds ~ fn + n, data = ok, FUN = q(0.75))$seconds
   agg <- agg[order(agg$fn, agg$n), ]
   agg$label <- factor(fn_display[as.character(agg$fn)],
                       levels = unname(fn_display))
@@ -81,13 +83,14 @@ benchmark_summary <- function(raw) {
 
 benchmark_figure <- function(agg, breaks = seq(0, 15, by = 5)) {
   ggplot2::ggplot(
-    agg, ggplot2::aes(x = n, y = mean, colour = label, fill = label)) +
+    agg, ggplot2::aes(x = n, y = median, colour = label, fill = label)) +
     ggplot2::geom_ribbon(
-      ggplot2::aes(ymin = pmax(mean - sd, 0), ymax = mean + sd),
+      ggplot2::aes(ymin = lower, ymax = upper),
       alpha = 0.15, colour = NA) +
     ggplot2::geom_line(linewidth = 0.7) +
     ggplot2::geom_point(size = 1.8) +
-    ggplot2::scale_y_continuous(breaks = breaks, limits = c(0, NA)) +
+    ggplot2::scale_y_continuous(
+      breaks = breaks, limits = c(0, max(breaks, agg$upper))) +
     ggplot2::labs(x = "Sample size", y = "Wall-clock seconds",
                   colour = NULL, fill = NULL) +
     ggplot2::theme_bw() +
@@ -110,7 +113,7 @@ if ("--replot" %in% args) {
   ggplot2::ggsave("outputs/benchmark_scaling.pdf", benchmark_figure(agg),
                   width = 6, height = 3.5)
   cat("Redrew outputs/benchmark_scaling.pdf from ", in_file, "\n", sep = "")
-  print(agg[, c("label", "n", "mean", "sd")])
+  print(agg[, c("label", "n", "median", "lower", "upper")])
   quit(save = "no")
 }
 
@@ -237,7 +240,7 @@ if (has_gg) {
   cat("\nggplot2 not installed: figure skipped, timings still written.\n")
 }
 
-print(agg[, c("label", "n", "mean", "sd")])
+print(agg[, c("label", "n", "median", "lower", "upper")])
 
 failed <- raw[!is.na(raw$error), ]
 if (nrow(failed)) {
